@@ -25,7 +25,7 @@ const role = () => S.user && S.user.role;
 const isMgr = () => role() === 'admin' || role() === 'supervisor';
 const isTech = () => role() === 'tecnico';
 const isOp = () => role() === 'operador';
-const canAct = i => isMgr() || (isTech() && i.assignedTo === S.user.name);
+const canAct = i => isMgr() || (!!i.assignedTo && i.assignedTo === S.user.name);
 function jparse(s) { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } }
 function uid() { return (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)); }
 
@@ -184,7 +184,7 @@ $('bOut').onclick = () => { if (confirm('¿Cerrar sesión en este dispositivo?')
 
 /* ===================== Navegación ===================== */
 function views() {
-  if (isOp()) return [['reportar', 'Reportar', 'camera', 1], ['mis', 'Mis reportes', 'list']];
+  if (isOp()) return [['servicios', 'Mis servicios', 'wrench'], ['reportar', 'Reportar', 'camera', 1], ['mis', 'Mis reportes', 'list']];
   if (isTech()) return [['servicios', 'Mis servicios', 'wrench'], ['reportar', 'Reportar', 'camera', 1], ['maquinas', 'Máquinas', 'machine']];
   return [['tablero', 'Tablero', 'grid'], ['priorizar', 'Priorizar', 'flag'], ['reportar', 'Reportar', 'camera', 1], ['novedades', 'Novedades', 'list'], ['maquinas', 'Máquinas', 'machine']];
 }
@@ -252,14 +252,14 @@ function detectNew() {
     }
     localStorage.setItem(key, Math.max(seen, mx));
   }
-  if (isTech()) {
+  if (!isMgr()) {
     const key = 'mv_seenA_' + me, seen = +localStorage.getItem(key) || 0;
     const mine = S.inc.filter(i => i.assignedTo === me && i.status !== 'Cerrada');
     const mx = Math.max(0, ...mine.map(i => i.assignedMs || 0));
     if (seen) mine.filter(i => i.assignedMs > seen).forEach(i => alertMsg(`Servicio asignado · ${i.machine}`, `${i.priority ? 'Prioridad ' + i.priority + ' · ' : ''}${i.category}`, i.id));
     localStorage.setItem(key, Math.max(seen, mx || 1));
   }
-  const pend = isMgr() ? S.inc.filter(i => i.status !== 'Cerrada' && !i.assignedTo).length : isTech() ? S.inc.filter(i => i.assignedTo === me && i.status !== 'Cerrada').length : 0;
+  const pend = isMgr() ? S.inc.filter(i => i.status !== 'Cerrada' && !i.assignedTo).length : S.inc.filter(i => i.assignedTo === me && i.status !== 'Cerrada').length;
   try { pend ? navigator.setAppBadge?.(pend) : navigator.clearAppBadge?.(); } catch (e) { }
 }
 function alertMsg(title, body, id) {
@@ -722,14 +722,16 @@ const impactDot = i => `<span style="display:inline-block;width:9px;height:9px;b
 /* ---------- Priorización ---------- */
 const PRI = { Alta: 0, Media: 1, Baja: 2 };
 const priPill = p => p ? `<span class="pill ${p === "Alta" ? "p-b" : p === "Media" ? "p-w" : "p-n"}">${esc(p)}</span>` : '<span class="mut">Sin priorizar</span>';
-const techList = () => [...new Set([...S.techs, ...S.inc.map(i => i.assignedTo).filter(Boolean)])].sort();
+// Personas activas en la hoja Usuarios (técnicos, operadores y supervisores): se eligen de una lista, no se escriben.
+const techList = () => [...new Set(S.techs)].sort((a, b) => a.localeCompare(b, 'es'));
+const techOpts = (sel, empty) => `<option value="">${empty}</option>` + techList().map(t => `<option value="${esc(t)}"${t === sel ? ' selected' : ''}>${esc(t)}</option>`).join('') + (sel && !techList().includes(sel) ? `<option value="${esc(sel)}" selected>${esc(sel)} (no registrado)</option>` : '');
 function renderPri() {
   if ($('dlg').open || $("tPri").contains(document.activeElement)) return;
   const r = routeFilter(), open = S.inc.filter(i => i.status !== "Cerrada" && (!r || i.route === r)), now = Date.now();
   const pend = open.filter(i => !i.assignedTo).sort((a, b) => (a.impact === "parcial") - (b.impact === "parcial") || a.startMs - b.startMs);
   const rep = a => S.inc.filter(x => x.asset === a && x.startMs > now - 30 * 24 * H).length;
   const keep = {}; $("tPri").querySelectorAll("tr[data-i]").forEach(tr => { keep[tr.dataset.i] = {}; tr.querySelectorAll("[data-f]").forEach(x => { if ("value" in x && x.tagName !== "BUTTON") keep[tr.dataset.i][x.dataset.f] = x.value; }); });
-  const opts = techList().map(t => `<option value="${esc(t)}">`).join("");
+  const opts = techOpts('', techList().length ? 'Seleccionar…' : 'No hay personas activas');
   $("tPri").innerHTML = pend.length ? pend.map(i => { const n = rep(i.asset); return `<tr data-i="${esc(i.id)}" style="cursor:default">
     <td>${fmtH((now - i.startMs) / H)}<div class="mut" style="font-size:11px">${fmtD(i.startMs)}</div></td>
     <td class="wrap">${esc(i.machine)}<div class="mut" style="font-size:11px">${esc(i.route)}</div></td>
@@ -738,9 +740,9 @@ function renderPri() {
     <td>${mediaCount(i)}</td>
     <td class="num">${n > 1 ? `<span class="pill p-w">${n}</span>` : n}</td>
     <td><select data-f="p"><option value="">—</option><option>Alta</option><option>Media</option><option>Baja</option></select></td>
-    <td><input data-f="t" list="techsP" placeholder="Técnico" style="width:140px"></td>
+    <td><select data-f="t" style="width:170px">${opts}</select></td>
     <td><input data-f="s" type="datetime-local" style="width:170px"></td>
-    <td><button class="pri" data-f="go">Asignar</button> <button data-f="v">Ver</button></td></tr>`; }).join("") + `<datalist id="techsP">${opts}</datalist>`
+    <td><button class="pri" data-f="go">Asignar</button> <button data-f="v">Ver</button></td></tr>`; }).join("")
     : `<tr><td colspan="10" class="empty">No hay reportes pendientes por priorizar.</td></tr>`;
   $("tPri").querySelectorAll("tr[data-i]").forEach(tr => {
     const id = tr.dataset.i, q = f => tr.querySelector(`[data-f="${f}"]`);
@@ -889,7 +891,7 @@ function openInc(id, st) {
     ${closed ? (isMgr() ? `<div class="act"><button id="iRe">Reabrir</button></div>` : '') : `
     ${isMgr() ? `<form id="fA" class="fg" style="margin-top:8px;border-top:1px solid var(--line);padding-top:14px">
       <label>Prioridad<select name="pri"><option value="">—</option>${["Alta", "Media", "Baja"].map(p => `<option ${p === i.priority ? "selected" : ""}>${p}</option>`).join("")}</select></label>
-      <label>Técnico asignado<input name="tech" list="techs2" value="${esc(i.assignedTo)}"><datalist id="techs2">${techList().map(t => `<option value="${esc(t)}">`).join("")}</datalist></label>
+      <label>Asignado a<select name="tech">${techOpts(i.assignedTo || '', 'Sin asignar')}</select></label>
       <label>Programada para<input type="datetime-local" name="sch" value="${i.scheduledMs ? toLocalInput(i.scheduledMs) : ""}"></label>
       <label>Nota de seguimiento<input name="note" placeholder="Ej.: se pidió repuesto"></label>
       <div class="full act"><button type="submit">Guardar seguimiento</button></div>
