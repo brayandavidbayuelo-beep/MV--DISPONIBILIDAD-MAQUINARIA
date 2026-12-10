@@ -972,11 +972,11 @@ function renderParts(p) {
   if (!box) {
     $("v-tablero").insertAdjacentHTML('beforeend', `<div id="partsDash">
       <div class="grid two">
-        <div class="card"><h2>Repuestos enviados por ciudad</h2><p class="note" style="margin:-4px 0 8px">Unidades enviadas en el periodo</p><div id="pCity"></div></div>
+        <div class="card"><h2>Repuestos enviados por ruta</h2><p class="note" style="margin:-4px 0 8px">Unidades enviadas en el periodo</p><div id="pCity"></div></div>
         <div class="card"><h2>Repuestos más pedidos</h2><p class="note" style="margin:-4px 0 8px">Unidades enviadas en el periodo</p><div id="pTop"></div></div>
       </div>
       <div class="card wide"><h2>Repuestos pendientes por legalizar</h2><p class="note" style="margin:-4px 0 8px" id="pNote"></p><div id="pOwner" style="margin-bottom:10px"></div>
-        <div class="tw"><table><thead><tr><th>Debe devolver</th><th>Ciudad</th><th>Ruta</th><th>Máquina</th><th>Repuesto</th><th class="num">Cant.</th><th>Enviado</th><th class="num">Días</th></tr></thead><tbody id="pPend"></tbody></table></div></div>
+        <div class="tw"><table><thead><tr><th>Debe devolver</th><th>Ruta</th><th>Máquina</th><th>Repuesto</th><th class="num">Cant.</th><th>Enviado</th><th class="num">Días</th></tr></thead><tbody id="pPend"></tbody></table></div></div>
     </div>`);
     box = $("partsDash");
   }
@@ -984,7 +984,7 @@ function renderParts(p) {
   const inP = A.filter(x => x.sentMs >= p.a && x.sentMs <= p.b);
   const sum = (L, key) => { const o = {}; L.forEach(x => { const k = key(x); o[k] = (o[k] || 0) + (+x.qty || 1); }); return Object.entries(o).map(([l, v]) => ({ l, v })).sort((a, b) => b.v - a.v); };
   const u = v => v + (v === 1 ? ' und' : ' und');
-  const byCity = sum(inP, x => cityOf(x.inc.route));
+  const byCity = sum(inP, x => x.inc.route || 'Sin ruta');
   bars($("pCity"), byCity, byCity[0]?.v || 0, x => u(x.v), () => "var(--c4)");
   const names = {}; inP.forEach(x => { const k = x.name.toLowerCase(); names[k] = names[k] || x.name; });
   const top = sum(inP, x => x.name.toLowerCase()).slice(0, 10).map(x => ({ l: names[x.l], v: x.v }));
@@ -994,7 +994,7 @@ function renderParts(p) {
   const own = sum(pend.map(x => ({ ...x, qty: 1 })), x => x.owner || 'Sin responsable');
   bars($("pOwner"), own, own[0]?.v || 0, x => x.v + (x.v === 1 ? ' pendiente' : ' pendientes'), () => "var(--warn)");
   if (!own.length) $("pOwner").innerHTML = '';
-  $("pPend").innerHTML = pend.length ? pend.map(x => { const d = Math.floor((now - x.sentMs) / 864e5); return `<tr data-i="${esc(x.inc.id)}" style="cursor:pointer"><td>${esc(x.owner || 'Sin responsable')}</td><td>${esc(cityOf(x.inc.route))}</td><td>${esc(x.inc.route)}</td><td class="wrap">${esc(x.inc.machine)}</td><td class="wrap">${esc(x.name)}</td><td class="num">${esc(x.qty)}</td><td>${dayFmt(x.sentMs)}</td><td class="num" style="color:var(${d > 15 ? '--bad' : d > 7 ? '--warn' : '--ink'})">${d}</td></tr>`; }).join('') : `<tr><td colspan="8" class="empty">Sin pendientes.</td></tr>`;
+  $("pPend").innerHTML = pend.length ? pend.map(x => { const d = Math.floor((now - x.sentMs) / 864e5); return `<tr data-i="${esc(x.inc.id)}" style="cursor:pointer"><td>${esc(x.owner || 'Sin responsable')}</td><td>${esc(x.inc.route)}</td><td class="wrap">${esc(x.inc.machine)}</td><td class="wrap">${esc(x.name)}</td><td class="num">${esc(x.qty)}</td><td>${dayFmt(x.sentMs)}</td><td class="num" style="color:var(${d > 15 ? '--bad' : d > 7 ? '--warn' : '--ink'})">${d}</td></tr>`; }).join('') : `<tr><td colspan="7" class="empty">Sin pendientes.</td></tr>`;
   $("pPend").querySelectorAll("tr[data-i]").forEach(t => t.onclick = () => openInc(t.dataset.i));
 }
 // Cierre de la novedad, con fotos opcionales de la máquina reparada (solo cámara).
