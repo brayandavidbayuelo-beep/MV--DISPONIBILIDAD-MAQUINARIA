@@ -65,7 +65,12 @@ const CATSTY = { "Falla técnica": ["wrench", "--c1"], "Medios de pago": ["card"
 // Mantenimiento preventivo: solicitud programada, no es falla y no descuenta disponibilidad
 const isPrev = i => i.impact === 'preventivo';
 const isDown = i => i.impact !== 'parcial' && i.impact !== 'preventivo';
-document.head.insertAdjacentHTML('beforeend', '<style>.p-pv{background:color-mix(in srgb,var(--c8) 14%,transparent);color:var(--c8)}.segb.prev{grid-column:1/-1}.segb.on.prev{background:color-mix(in srgb,var(--c8) 12%,transparent);border-color:var(--c8);color:var(--c8)}</style>');
+// Repuestos enviados por novedad: cada envío queda pendiente hasta recibir el repuesto dañado (legalizar)
+const cityOf = r => (S.cities && S.cities[r]) || 'Sin ciudad asignada';
+const allParts = () => S.inc.flatMap(i => (i.parts || []).map(p => ({ ...p, inc: i })));
+const dayFmt = ms => ms ? new Date(ms).toLocaleDateString('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—';
+const todayInput = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+document.head.insertAdjacentHTML('beforeend', '<style>.p-pv{background:color-mix(in srgb,var(--c8) 14%,transparent);color:var(--c8)}.segb.prev{grid-column:1/-1}.segb.on.prev{background:color-mix(in srgb,var(--c8) 12%,transparent);border-color:var(--c8);color:var(--c8)}.parts{display:flex;flex-direction:column;gap:8px;margin:6px 0 10px}.part{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:12px;padding:10px 12px}.part .d{font-size:12px;color:var(--mut)}</style>');
 const stCol = v => v >= .98 ? "var(--ok)" : v >= .95 ? "var(--warn)" : "var(--bad)";
 
 /* ===================== API ===================== */
@@ -216,7 +221,7 @@ function curViewDefault() { return views()[0][0]; }
 
 /* ===================== Datos ===================== */
 function applyData(j) {
-  S.machines = j.machines || []; S.inc = j.inc || []; S.techs = j.techs || []; S.rev = j.rev;
+  S.machines = j.machines || []; S.inc = j.inc || []; S.techs = j.techs || []; S.cities = j.cities || S.cities || {}; S.rev = j.rev;
   if (j.me) { S.user = { ...S.user, ...j.me }; localStorage.setItem('mv_user', JSON.stringify(S.user)); }
   S.snapMs = Math.max(0, ...S.machines.map(m => m.lastCommMs || 0)) || null;
   S.loaded = true;
@@ -229,7 +234,7 @@ async function refresh(force) {
     setOnline(true);
     if (!j.same) {
       applyData(j);
-      try { localStorage.setItem('mv_cache', JSON.stringify({ machines: j.machines, inc: j.inc, techs: j.techs, rev: j.rev, at: Date.now() })); } catch (e) { }
+      try { localStorage.setItem('mv_cache', JSON.stringify({ machines: j.machines, inc: j.inc, techs: j.techs, cities: j.cities, rev: j.rev, at: Date.now() })); } catch (e) { }
       fillFilters(); detectNew(); render();
     }
   } catch (e) {
@@ -724,6 +729,7 @@ function renderDash() {
   const orr = Object.entries(op).map(([l, v]) => ({ l, v })).sort((a, b) => b.v - a.v).slice(0, 10);
   bars($("byOp"), orr, orr[0]?.v || 0, r => r.v + (r.v === 1 ? " reporte" : " reportes"), () => "var(--c2)");
   const last = S.inc.slice().sort((a, b) => b.createdMs - a.createdMs).slice(0, 6);
+  try { renderParts(p); } catch (e) { console.error('repuestos', e); }
   $("lastRep").innerHTML = last.length ? last.map(i => `<div class="hb noi" data-i="${esc(i.id)}" style="cursor:pointer;grid-template-columns:1fr auto"><span class="t">${impactDot(i)} <b>${esc(i.machine)}</b> <span class="mut">· ${esc(i.category)} · ${esc(i.reportedBy || '')}</span></span><span class="n">${fmtH((Date.now() - i.createdMs) / H)}</span></div>`).join("") : `<div class="empty">Aún no hay reportes.</div>`;
   $("lastRep").querySelectorAll("[data-i]").forEach(x => x.onclick = () => openInc(x.dataset.i));
 }
@@ -786,9 +792,9 @@ function renderInc() {
 }
 $("bExp").onclick = () => {
   const L = filteredInc(), q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const head = ["Máquina", "Activo", "Ruta", "Causa", "Impacto", "Estado", "Inicio", "Cierre", "Horas fuera de servicio", "Reportó", "Técnico", "Prioridad", "Descripción", "Solución", "Causa raíz", "Evidencias"];
+  const head = ["Máquina", "Activo", "Ruta", "Causa", "Impacto", "Estado", "Inicio", "Cierre", "Horas fuera de servicio", "Reportó", "Técnico", "Prioridad", "Descripción", "Solución", "Causa raíz", "Evidencias", "Repuestos enviados", "Repuestos pendientes por legalizar"];
   const iso = ms => ms ? new Date(ms - new Date(ms).getTimezoneOffset() * 6e4).toISOString().slice(0, 16).replace("T", " ") : "";
-  const csv = "﻿" + [head, ...L.map(i => [i.machine, i.asset, i.route, i.category, isPrev(i) ? "Mantenimiento preventivo" : i.impact === "parcial" ? "Opera con falla" : "Fuera de servicio", i.status, iso(i.startMs), iso(i.closedMs), (isPrev(i) ? 0 : ((i.closedMs || Date.now()) - i.startMs) / H).toFixed(2).replace('.', ','), i.reportedBy, i.assignedTo, i.priority, i.description, i.solution, i.rootCause, (i.media || []).map(m => 'https://drive.google.com/file/d/' + m.id + '/view').join(' ')])].map(r => r.map(q).join(";")).join("\r\n");
+  const csv = "﻿" + [head, ...L.map(i => [i.machine, i.asset, i.route, i.category, isPrev(i) ? "Mantenimiento preventivo" : i.impact === "parcial" ? "Opera con falla" : "Fuera de servicio", i.status, iso(i.startMs), iso(i.closedMs), (isPrev(i) ? 0 : ((i.closedMs || Date.now()) - i.startMs) / H).toFixed(2).replace('.', ','), i.reportedBy, i.assignedTo, i.priority, i.description, i.solution, i.rootCause, (i.media || []).map(m => 'https://drive.google.com/file/d/' + m.id + '/view').join(' '), (i.parts || []).map(x => x.qty + ' x ' + x.name + ' (' + dayFmt(x.sentMs) + ')').join(' | '), (i.parts || []).filter(x => !x.retMs).map(x => x.qty + ' x ' + x.name + (x.owner ? ' - ' + x.owner : '')).join(' | ')])].map(r => r.map(q).join(";")).join("\r\n");
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   a.download = `novedades_${new Date().toISOString().slice(0, 10)}.csv`;
@@ -897,6 +903,7 @@ function openInc(id, st) {
     ${(i.media || []).length ? `<h2>Evidencia del reporte</h2>${gallery(i.media)}` : ''}
     ${i.solution ? `<p><b>Solución:</b> ${esc(i.solution)}${i.rootCause ? `<br><b>Causa raíz:</b> ${esc(i.rootCause)}` : ""}</p>` : ""}
     ${(i.closeMedia || []).length ? `<h2>Evidencia de la solución</h2>${gallery(i.closeMedia)}` : ''}
+    ${partsBlock(i)}
     <h2>Seguimiento</h2><div class="tl">${(i.log || []).slice().reverse().map(l => `<div class="it"><div class="mut" style="font-size:12px">${fmtD(l.ms)} · ${esc(l.by || '')}</div><div>${esc(l.t)}</div></div>`).join("")}</div>
     ${closed ? (isMgr() ? `<div class="act"><button id="iRe">Reabrir</button></div>` : '') : `
     ${isMgr() ? `<form id="fA" class="fg" style="margin-top:8px;border-top:1px solid var(--line);padding-top:14px">
@@ -923,7 +930,72 @@ function openInc(id, st) {
   });
   $("fN") && ($("fN").onsubmit = e => { e.preventDefault(); upd({ id, op: 'note', text: new FormData(e.target).get('note') }, e.submitter); });
   $("iRe") && ($("iRe").onclick = e => upd({ id, op: 'reopen' }, e.target));
+  bindParts(id, i);
   if ($("fC")) setupClose(id, i, st);
+}
+// Repuestos: "Asignar repuestos" registra el envío y deja pendiente la devolución del repuesto dañado.
+function partsBlock(i) {
+  const P = i.parts || [];
+  if (!P.length && !isMgr()) return '';
+  const list = P.length ? `<div class="parts">${P.map(p => `<div class="part"><div><b>${esc(p.qty)} × ${esc(p.name)}</b>
+      <div class="d">Enviado ${dayFmt(p.sentMs)} por ${esc(p.by || '—')}${p.owner ? ' · Devuelve el dañado: ' + esc(p.owner) : ''}${p.note ? ' · ' + esc(p.note) : ''}</div>
+      <div class="d">${p.retMs ? `Legalizado ${dayFmt(p.retMs)} por ${esc(p.retBy || '')}` : `Pendiente hace ${Math.max(0, Math.floor((Date.now() - p.sentMs) / 864e5))} días`}</div></div>
+      <div>${p.retMs ? '<span class="pill p-ok">Legalizado</span>' : `<span class="pill p-w">Pendiente por legalizar</span>${isMgr() ? `<div style="margin-top:6px;text-align:right"><button class="ib" data-ret="${esc(p.id)}">Recibí el dañado</button></div>` : ''}`}</div></div>`).join('')}</div>` : '';
+  const form = isMgr() ? `<div class="act" style="justify-content:flex-start"><button type="button" id="pOpen">${ico('plus', 16)} Asignar repuestos</button></div>
+    <form id="fP" class="fg" hidden style="margin-top:8px;border:1px solid var(--line);border-radius:12px;padding:12px">
+      <label class="full">Repuesto que se envía<input name="pn" required maxlength="120" placeholder="Ej.: monedero MEI, tarjeta de control, motor espiral"></label>
+      <label>Cantidad<input type="number" name="pq" min="1" max="999" value="1" required></label>
+      <label>Fecha de envío<input type="date" name="pd" required value="${todayInput()}"></label>
+      <label>Debe devolver el repuesto dañado<select name="po">${techOpts(i.assignedTo || '', 'Sin responsable')}</select></label>
+      <label>Nota (opcional)<input name="px" maxlength="300" placeholder="Ej.: enviado con la ruta, guía 1234"></label>
+      <div class="full act"><button type="button" id="pCancel">Cancelar</button><button class="pri" type="submit">Asignar repuesto</button></div>
+    </form>` : '';
+  return `<h2>Repuestos</h2>${list || '<p class="mut" style="margin:0 0 8px">Sin repuestos asignados.</p>'}${form}`;
+}
+function bindParts(id, i) {
+  $("pOpen") && ($("pOpen").onclick = () => { $("fP").hidden = false; $("pOpen").hidden = true; $("fP").elements.pn.focus(); });
+  $("pCancel") && ($("pCancel").onclick = () => { $("fP").hidden = true; $("pOpen").hidden = false; });
+  $("fP") && ($("fP").onsubmit = e => {
+    e.preventDefault(); const f = new FormData(e.target);
+    const sent = new Date(f.get('pd') + 'T12:00').getTime();
+    if (!sent || sent > Date.now() + 864e5) { alertBox('La fecha de envío no puede estar en el futuro.'); return; }
+    upd({ id, op: 'part', name: f.get('pn').trim(), qty: +f.get('pq') || 1, sentMs: sent, owner: (f.get('po') || '').trim(), note: f.get('px').trim() }, e.submitter);
+  });
+  document.querySelectorAll('[data-ret]').forEach(b => b.onclick = () => {
+    const p = (i.parts || []).find(x => x.id === b.dataset.ret);
+    if (p && confirm(`¿Confirmas que se recibió el repuesto dañado (${p.qty} × ${p.name})? Queda legalizado.`)) upd({ id, op: 'partReturn', pid: p.id }, b);
+  });
+}
+// Tablero de repuestos: enviados por ciudad, más pedidos y pendientes por legalizar.
+function renderParts(p) {
+  let box = $("partsDash");
+  if (!box) {
+    $("v-tablero").insertAdjacentHTML('beforeend', `<div id="partsDash">
+      <div class="grid two">
+        <div class="card"><h2>Repuestos enviados por ciudad</h2><p class="note" style="margin:-4px 0 8px">Unidades enviadas en el periodo</p><div id="pCity"></div></div>
+        <div class="card"><h2>Repuestos más pedidos</h2><p class="note" style="margin:-4px 0 8px">Unidades enviadas en el periodo</p><div id="pTop"></div></div>
+      </div>
+      <div class="card wide"><h2>Repuestos pendientes por legalizar</h2><p class="note" style="margin:-4px 0 8px" id="pNote"></p><div id="pOwner" style="margin-bottom:10px"></div>
+        <div class="tw"><table><thead><tr><th>Debe devolver</th><th>Ciudad</th><th>Ruta</th><th>Máquina</th><th>Repuesto</th><th class="num">Cant.</th><th>Enviado</th><th class="num">Días</th></tr></thead><tbody id="pPend"></tbody></table></div></div>
+    </div>`);
+    box = $("partsDash");
+  }
+  const r = routeFilter(), A = allParts().filter(x => !r || x.inc.route === r);
+  const inP = A.filter(x => x.sentMs >= p.a && x.sentMs <= p.b);
+  const sum = (L, key) => { const o = {}; L.forEach(x => { const k = key(x); o[k] = (o[k] || 0) + (+x.qty || 1); }); return Object.entries(o).map(([l, v]) => ({ l, v })).sort((a, b) => b.v - a.v); };
+  const u = v => v + (v === 1 ? ' und' : ' und');
+  const byCity = sum(inP, x => cityOf(x.inc.route));
+  bars($("pCity"), byCity, byCity[0]?.v || 0, x => u(x.v), () => "var(--c4)");
+  const names = {}; inP.forEach(x => { const k = x.name.toLowerCase(); names[k] = names[k] || x.name; });
+  const top = sum(inP, x => x.name.toLowerCase()).slice(0, 10).map(x => ({ l: names[x.l], v: x.v }));
+  bars($("pTop"), top, top[0]?.v || 0, x => u(x.v), () => "var(--c2)");
+  const pend = A.filter(x => !x.retMs).sort((a, b) => a.sentMs - b.sentMs), now = Date.now();
+  $("pNote").textContent = pend.length ? `${pend.length} envío${pend.length === 1 ? '' : 's'} sin devolver el repuesto dañado. Se legaliza desde la novedad con “Recibí el dañado”.` : 'No hay repuestos pendientes por legalizar.';
+  const own = sum(pend.map(x => ({ ...x, qty: 1 })), x => x.owner || 'Sin responsable');
+  bars($("pOwner"), own, own[0]?.v || 0, x => x.v + (x.v === 1 ? ' pendiente' : ' pendientes'), () => "var(--warn)");
+  if (!own.length) $("pOwner").innerHTML = '';
+  $("pPend").innerHTML = pend.length ? pend.map(x => { const d = Math.floor((now - x.sentMs) / 864e5); return `<tr data-i="${esc(x.inc.id)}" style="cursor:pointer"><td>${esc(x.owner || 'Sin responsable')}</td><td>${esc(cityOf(x.inc.route))}</td><td>${esc(x.inc.route)}</td><td class="wrap">${esc(x.inc.machine)}</td><td class="wrap">${esc(x.name)}</td><td class="num">${esc(x.qty)}</td><td>${dayFmt(x.sentMs)}</td><td class="num" style="color:var(${d > 15 ? '--bad' : d > 7 ? '--warn' : '--ink'})">${d}</td></tr>`; }).join('') : `<tr><td colspan="8" class="empty">Sin pendientes.</td></tr>`;
+  $("pPend").querySelectorAll("tr[data-i]").forEach(t => t.onclick = () => openInc(t.dataset.i));
 }
 // Cierre de la novedad, con fotos opcionales de la máquina reparada (solo cámara).
 function setupClose(id, i, st) {
