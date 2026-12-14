@@ -4,7 +4,7 @@
 const CFG = window.MV_CONFIG || {};
 const CATS = ["Falla técnica", "Medios de pago", "Desabastecimiento", "Sin conexión / telemetría", "Energía", "Vandalismo", "Retiro / traslado", "Mantenimiento preventivo", "Otro"];
 const H = 3600e3;
-const ROLE = { admin: 'Administrador', supervisor: 'Supervisor', tecnico: 'Técnico', operador: 'Operador' };
+const ROLE = { admin: 'Administrador', supervisor: 'Supervisor', tecnico: 'Técnico', operador: 'Operador', comercial: 'Comercial', auditor: 'Auditoría' };
 const MAX_PHOTOS = 3, MAX_VIDEO_S = 20;
 const POLL_MS = 20000;
 
@@ -61,6 +61,8 @@ const IC = {
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  cash: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
   brief: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/>'
 };
 const ico = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n] || ""}</svg>`;
@@ -196,14 +198,19 @@ $('bOut').onclick = () => { if (confirm('¿Cerrar sesión en este dispositivo?')
 
 /* ===================== Navegación ===================== */
 const CRMV = [['crm', 'Tablero', 'grid'], ['leads', 'Leads', 'brief']];
-const modOf = v => (v === 'crm' || v === 'leads') ? 'crm' : 'tec';
-const MODS = { tec: { n: 'Técnico', s: 'Módulo Técnico', i: 'gear', home: 'tablero' }, crm: { n: 'Comercial · CRM', s: 'Módulo Comercial · CRM', i: 'brief', home: 'crm' } };
+const COLV_OP = [['colecta', 'Mi colecta', 'cash', 1]], COLV_PROG = [['programar', 'Programación', 'cal']], COLV_ADM = [['colmaq', 'Máquinas colecta', 'machine']];
+const AUDV = [['auditoria', 'Auditoría', 'shield'], ['consig', 'Consignaciones', 'check'], ['ventas', 'Ventas', 'chart'], ['faltantes', 'Faltantes', 'alert']];
+const VMOD = { crm: 'crm', leads: 'crm', colecta: 'col', programar: 'col', colmaq: 'col', auditoria: 'aud', consig: 'aud', ventas: 'aud', faltantes: 'aud' };
+const modOf = v => VMOD[v] || 'tec';
+const MODS = { tec: { n: 'Técnico', s: 'Módulo Técnico', i: 'gear', home: 'tablero' }, crm: { n: 'Comercial · CRM', s: 'Módulo Comercial · CRM', i: 'brief', home: 'crm' }, col: { n: 'Servicios y Colectas', s: 'Módulo Servicios y Colectas', i: 'cash', home: 'colecta' }, aud: { n: 'Auditoría de Colectas', s: 'Módulo Auditoría de Colectas', i: 'shield', home: 'auditoria' } };
+const modHome = m => (views().find(v => modOf(v[0]) === m) || [MODS[m].home])[0];
 function views() {
   if (isCom()) return CRMV;
-  if (isOp()) return [['servicios', 'Mis servicios', 'wrench'], ['reportar', 'Reportar', 'camera', 1], ['mis', 'Mis reportes', 'list']];
+  if (role() === 'auditor') return AUDV;
+  if (isOp()) return [['servicios', 'Mis servicios', 'wrench'], ['reportar', 'Reportar', 'camera', 1], ['mis', 'Mis reportes', 'list']].concat(COLV_OP);
   if (isTech()) return [['servicios', 'Mis servicios', 'wrench'], ['reportar', 'Reportar', 'camera', 1], ['maquinas', 'Máquinas', 'machine']];
   const v = [['tablero', 'Tablero', 'grid'], ['priorizar', 'Priorizar', 'flag'], ['reportar', 'Reportar', 'camera', 1], ['novedades', 'Novedades', 'list'], ['maquinas', 'Máquinas', 'machine']];
-  return role() === 'admin' ? v.concat(CRMV) : v;
+  return role() === 'admin' ? v.concat(CRMV, COLV_PROG, COLV_ADM, AUDV) : v.concat(COLV_PROG);
 }
 function buildNav() {
   const V = views();
@@ -250,7 +257,7 @@ function navRender() {
       if (matchMedia('(max-width:860px)').matches) document.querySelector('header').insertAdjacentElement('beforeend', box); else document.body.prepend(box);
       document.body.classList.add('has-rail');
     }
-    box.innerHTML = `<div class="rt">Módulos</div>` + mods.map(m => `<a href="#${MODS[m].home}" class="${m === mod ? 'on' : ''}" title="Módulo ${MODS[m].n}"><span class="ri">${ico(MODS[m].i, 22)}</span><b class="rl">${m === 'tec' ? 'Técnico' : 'Comercial <i>CRM</i>'}</b></a>`).join('');
+    box.innerHTML = `<div class="rt">Módulos</div>` + mods.map(m => `<a href="#${modHome(m)}" class="${m === mod ? 'on' : ''}" title="Módulo ${MODS[m].n}"><span class="ri">${ico(MODS[m].i, 22)}</span><b class="rl">${{ tec: 'Técnico', crm: 'Comercial <i>CRM</i>', col: 'Servicios <i>y Colectas</i>', aud: 'Auditoría <i>Colectas</i>' }[m]}</b></a>`).join('');
   } else if (box) { box.remove(); document.body.classList.remove('has-rail'); }
   const sig = mod + '|' + V.length;
   if ($('navTop').dataset.sig === sig) return;
@@ -684,13 +691,16 @@ function render() {
   S.lastView = v;
   navRender();
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
-  const sec = modOf(v) === 'crm' ? 'comercial' : v;
-  ['tablero', 'priorizar', 'novedades', 'maquinas', 'reportar', 'mis', 'servicios', 'comercial'].forEach(x => $('v-' + x) && ($('v-' + x).hidden = x !== sec));
+  const md = modOf(v), sec = md === 'crm' ? 'comercial' : (md === 'col' || md === 'aud') ? 'col' : v;
+  if ((md === 'col' || md === 'aud')) colShell();
+  ['tablero', 'priorizar', 'novedades', 'maquinas', 'reportar', 'mis', 'servicios', 'comercial', 'col'].forEach(x => $('v-' + x) && ($('v-' + x).hidden = x !== sec));
   $('filters').hidden = !['tablero', 'priorizar', 'novedades', 'maquinas'].includes(v);
   const np = S.inc.filter(i => i.status !== 'Cerrada' && !i.assignedTo).length;
   document.querySelectorAll('.nPri').forEach(x => { x.hidden = !np || !isMgr(); x.textContent = np; });
   if (v === 'reportar') { setMsg(''); renderReport(); return; }
   if (sec === 'comercial') { setMsg(''); renderCrm(); return; }
+  if (sec !== 'col') S.colV = '';
+  if (sec === 'col') { setMsg(''); const ch = S.colV !== v; if (ch || !K$.d) { S.colV = v; renderCol(true); } loadCol(ch); return; }
   if (!S.loaded) { setMsg('<div class="empty">Cargando información…</div>'); return; }
   setMsg(!S.machines.length ? `<div class="banner">Aún no hay máquinas cargadas. ${role() === 'admin' ? 'Usa “Actualizar máquinas (CSV Parlevel)” en la pestaña Máquinas.' : 'Pide al administrador que cargue el listado de máquinas.'}</div>` : '');
   if (v === 'tablero') renderDash(); else if (v === 'priorizar') renderPri(); else if (v === 'novedades') renderInc();
@@ -1419,6 +1429,521 @@ function bindLeadForm(l) {
     try { const j = await api('leadSave', { lead }); await loadCrm(true); openLead(j.id); toast(l ? 'Lead actualizado' : 'Lead creado'); }
     catch (x) { btn.disabled = false; alertBox(x.message); }
   };
+}
+
+/* ===================== Servicios y Colectas · Auditoría de Colectas ===================== */
+const K$ = { d: null, at: 0, busy: false, op: null, audC: null, audAll: false, prog: { ruta: '', edit: null }, v: { desde: 0, hasta: 0, ciudad: '', ruta: '', op: '', maq: '' }, fEst: 'abiertos' };
+const money = n => { const v = Math.round(+n || 0); return (v < 0 ? '-' : '') + '$' + Math.abs(v).toLocaleString('es-CO'); };
+const nOf = v => +String(v ?? '').replace(/[^\d-]/g, '') || 0;
+const diaStr = d => { d = String(d || ''); return d.length === 8 ? `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}` : '—'; };
+const diaIn = v => v ? +v.replace(/-/g, '') : 0;
+const diaOut = d => { d = String(d || ''); return d.length === 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : ''; };
+const diaDate = d => { d = String(d); return new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8)); };
+const diaLong = d => diaDate(d).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'short' });
+const toDia = t => t.getFullYear() * 10000 + (t.getMonth() + 1) * 100 + t.getDate();
+const todayDia = () => toDia(new Date());
+const addDia = (d, n) => { const t = diaDate(d); t.setDate(t.getDate() + n); return toDia(t); };
+const yesV = v => /^(s[ií]|si|yes|true|1|x)$/i.test(String(v ?? '').trim());
+const cthumb = (id, label) => id ? `<a href="https://drive.google.com/file/d/${esc(id)}/view" target="_blank" rel="noopener" class="cth"><img src="https://drive.google.com/thumbnail?id=${esc(id)}&sz=w1000" loading="lazy" alt="${esc(label)}" onerror="this.replaceWith(Object.assign(document.createElement('b'),{textContent:'Ver foto'}))"><span>${esc(label)}</span></a>` : '';
+const isAudR = () => role() === 'admin' || role() === 'auditor';
+const isProgR = () => role() === 'admin' || role() === 'supervisor';
+
+(function colCss() {
+  document.head.insertAdjacentHTML('beforeend', `<style>
+  .camov{position:fixed;inset:0;z-index:9999;background:#000;display:flex;flex-direction:column}
+  .camov video{flex:1;width:100%;min-height:0;object-fit:contain;background:#000}
+  .camtop{color:#fff;padding:12px 16px;font-weight:700;font-size:15px;background:rgba(0,0,0,.6)}
+  .cambar{display:flex;align-items:center;justify-content:space-between;padding:16px 24px calc(16px + env(safe-area-inset-bottom));background:rgba(0,0,0,.6)}
+  .cambar button{background:none;border:0;color:#fff;font-size:15px;font-weight:600}
+  .cambar .shot{width:72px;height:72px;border-radius:50%;border:5px solid #fff;background:#ED3142;box-shadow:0 0 0 3px #000 inset}
+  .cambar span{width:60px}
+  .cth{display:inline-flex;flex-direction:column;gap:4px;text-decoration:none;color:var(--mut);font-size:12px;font-weight:600;max-width:100%}
+  .cth img{width:100%;max-width:340px;max-height:280px;object-fit:contain;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+  .cphoto{border:2px dashed var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
+  .cphoto img{max-width:100%;max-height:260px;border-radius:8px}
+  .cphoto .big{width:100%;padding:18px;font-size:16px;font-weight:700}
+  .cstep{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px;background:var(--card)}
+  .cstep h3{margin:0 0 10px;font-size:15px;display:flex;align-items:center;gap:8px}
+  .cstep h3 .no{display:inline-flex;width:26px;height:26px;border-radius:50%;background:var(--acc);color:#fff;align-items:center;justify-content:center;font-size:13px}
+  .nin{font-size:20px;font-weight:700;letter-spacing:.02em;font-variant-numeric:tabular-nums;width:100%}
+  .nok{font-size:12px;font-weight:700;margin-top:2px;min-height:16px}
+  .cm-row{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;margin-bottom:8px;background:var(--card)}
+  .cm-row .n{flex:1;min-width:0}.cm-row .n b{display:block}
+  .cgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:start}
+  .vrow{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px;background:var(--card)}
+  .vrow table td{padding:3px 8px 3px 0}
+  .vtag{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+  </style>`);
+})();
+
+async function loadCol(force) {
+  if (K$.busy) { if (force) K$.again = true; return; }
+  if (!force && K$.d && Date.now() - K$.at < 45000) return;
+  K$.busy = true;
+  try {
+    const p = {}; if (isAudR() && K$.v.desde) { p.desde = K$.v.desde; p.hasta = K$.v.hasta; }
+    const j = await api('col', p); K$.at = Date.now();
+    const sig = JSON.stringify(Object.assign({}, j, { now: 0 }));
+    if (sig === K$.sig) return;
+    K$.sig = sig; K$.d = j; renderCol(true);
+  } catch (e) { const b = $('colBody'); if (b) b.innerHTML = `<div class="banner">${esc(e.code === 'net' ? 'Sin conexión. Intenta de nuevo cuando tengas señal.' : e.message)}</div>`; }
+  finally { K$.busy = false; if (K$.again) { K$.again = false; loadCol(true); } }
+}
+function colShell() {
+  let sec = $('v-col');
+  if (!sec) { $('v-maquinas').insertAdjacentHTML('afterend', '<section id="v-col" hidden><div id="colBody"><div class="empty">Cargando…</div></div></section>'); sec = $('v-col'); }
+  return sec;
+}
+function renderCol(fromData) {
+  colShell();
+  if (!fromData) loadCol(false);
+  if (!K$.d) { $('colBody').innerHTML = '<div class="empty">Cargando…</div>'; return; }
+  const v = curView();
+  if (v === 'colecta') renderMyCol(); else if (v === 'programar') renderProg(); else if (v === 'colmaq') renderColMaq();
+  else if (v === 'auditoria') renderAud(); else if (v === 'consig') renderConsig(); else if (v === 'ventas') renderVentas(); else if (v === 'faltantes') renderFalt();
+}
+
+/* ---------- Cámara en vivo (no permite galería) ---------- */
+function takePhoto(label, mark) {
+  return new Promise(async (res, rej) => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return rej(new Error('Este navegador no permite usar la cámara. Abre la app en Chrome o Safari actualizados.'));
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false }); }
+    catch (e) { return rej(new Error('Debes permitir el acceso a la cámara para tomar la foto.')); }
+    const ov = document.createElement('div'); ov.className = 'camov';
+    ov.innerHTML = `<div class="camtop">${esc(label)}</div><video playsinline autoplay muted></video><div class="cambar"><button type="button" data-x>Cancelar</button><button type="button" class="shot" data-s aria-label="Tomar foto"></button><span></span></div>`;
+    document.body.appendChild(ov);
+    const vid = ov.querySelector('video'); vid.srcObject = stream;
+    const stop = () => { stream.getTracks().forEach(t => t.stop()); ov.remove(); };
+    ov.querySelector('[data-x]').onclick = () => { stop(); rej(Object.assign(new Error('cancel'), { cancel: true })); };
+    ov.querySelector('[data-s]').onclick = () => {
+      const w0 = vid.videoWidth, h0 = vid.videoHeight; if (!w0) return;
+      const k = Math.min(1, 1600 / Math.max(w0, h0)), w = Math.round(w0 * k), h = Math.round(h0 * k);
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d');
+      g.drawImage(vid, 0, 0, w, h);
+      const fs = Math.max(14, Math.round(w / 45)), band = fs * 2.9;
+      g.fillStyle = 'rgba(0,0,0,.62)'; g.fillRect(0, h - band, w, band);
+      g.fillStyle = '#fff'; g.font = `600 ${fs}px Arial`;
+      g.fillText(mark, fs * .6, h - band + fs * 1.2);
+      g.fillText(new Date().toLocaleString('es-CO') + ' · ' + (S.user ? S.user.name : ''), fs * .6, h - band + fs * 2.45);
+      cv.toBlob(b => { stop(); b ? res(b) : rej(new Error('No se pudo tomar la foto')); }, 'image/jpeg', .85);
+    };
+  });
+}
+function getGps() {
+  return new Promise(res => { if (!navigator.geolocation) return res(''); navigator.geolocation.getCurrentPosition(p => res(p.coords.latitude.toFixed(5) + ',' + p.coords.longitude.toFixed(5)), () => res(''), { timeout: 6000, maximumAge: 60000 }); });
+}
+// Campos numéricos que no permiten pegar, arrastrar ni copiar
+function secureNum(el, onchg) {
+  const block = e => { e.preventDefault(); toast('Escribe el valor a mano, como se ve en la foto'); };
+  ['paste', 'drop', 'copy', 'cut', 'contextmenu'].forEach(t => el.addEventListener(t, block));
+  el.addEventListener('beforeinput', e => { if (/insertFrom|insertReplacementText/.test(e.inputType)) block(e); });
+  el.addEventListener('input', () => { const d = el.value.replace(/\D/g, '').slice(0, 12); el.value = d ? (+d).toLocaleString('es-CO') : ''; onchg && onchg(); });
+}
+function pairBlock(key, label) {
+  return `<label>${label}<input class="nin" data-k="${key}" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="0"></label>
+    <label>Confirma el valor<input class="nin" data-k="${key}2" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Vuelve a escribirlo"></label><div class="nok" data-ok="${key}"></div>`;
+}
+function bindPairs(root) {
+  root.querySelectorAll('.nin').forEach(el => secureNum(el, () => {
+    const k = el.dataset.k.replace(/2$/, ''), a = root.querySelector(`[data-k="${k}"]`).value, b = root.querySelector(`[data-k="${k}2"]`).value, o = root.querySelector(`[data-ok="${k}"]`);
+    if (!o) return; o.textContent = !a || !b ? '' : a === b ? '✓ Los valores coinciden' : '✗ Los valores no coinciden'; o.style.color = a === b ? 'var(--ok)' : 'var(--bad)';
+  }));
+}
+function pairVal(root, k, name) {
+  const a = root.querySelector(`[data-k="${k}"]`).value, b = root.querySelector(`[data-k="${k}2"]`).value;
+  if (!a) throw new Error('Escribe el valor de ' + name);
+  if (a !== b) throw new Error('El valor y la confirmación de ' + name + ' no coinciden');
+  return nOf(a);
+}
+
+/* ---------- Operador: Mi colecta ---------- */
+function renderMyCol() {
+  const d = K$.d, body = $('colBody');
+  if (K$.op && K$.op.asset) return renderVisit();
+  if (K$.op && K$.op.cierre) return renderCierre();
+  const sent = {}; (d.visitas || []).forEach(v => sent[v.colectaId + '|' + v.asset] = 1);
+  const L = (d.colectas || []).slice().sort((a, b) => (a.estado === 'Cerrada') - (b.estado === 'Cerrada') || +a.dia - +b.dia);
+  if (!L.length) { body.innerHTML = `<div class="card"><div class="empty">${ico('cal', 30)}<div>No tienes colectas programadas.<br>Cuando Operaciones programe tu ruta aparecerá aquí.</div></div></div>`; return; }
+  body.innerHTML = L.map(c => {
+    const au = {}; (c.autoriz || []).forEach(x => au[x.asset] = x);
+    const done = c.maquinas.filter(m => sent[c.id + '|' + m.asset] || (au[m.asset] && au[m.asset].estado === 'Autorizada')).length;
+    const closed = c.estado === 'Cerrada';
+    return `<div class="card wide" style="margin-bottom:14px"><h2>${ico('truck', 18)} Ruta ${esc(c.ruta)} · <span style="text-transform:capitalize">${esc(diaLong(c.dia))}</span></h2>
+      <p class="note" style="margin:-4px 0 10px">${closed ? `Colecta cerrada · ${esc(c.cierreTipo || '')}` : `${done} de ${c.maquinas.length} máquinas listas. Atiende cada máquina en orden y al final cierra la colecta.`}</p>
+      ${c.maquinas.map((m, k) => { const ok = sent[c.id + '|' + m.asset], a = au[m.asset];
+        const st = ok ? '<span class="pill p-ok">Enviada ✓</span>' : a ? `<span class="pill ${a.estado === 'Autorizada' ? 'p-n' : a.estado === 'Negada' ? 'p-b' : 'p-w'}">${a.estado === 'Solicitada' ? 'Esperando autorización' : a.estado === 'Autorizada' ? 'No atender · autorizado' : 'Autorización negada · debes atenderla'}</span>` : '<span class="pill p-w">Pendiente</span>';
+        const can = !closed && !ok && !(a && (a.estado === 'Autorizada' || a.estado === 'Solicitada'));
+        return `<div class="cm-row"><b style="width:26px;text-align:center;color:var(--mut)">${k + 1}</b><div class="n"><b>${esc(m.asset)} · ${esc(m.nombre)}</b>${st}</div>${can ? `<button class="pri" data-go="${esc(c.id)}|${esc(m.asset)}">Atender</button><button data-no="${esc(c.id)}|${esc(m.asset)}" title="No pude atender esta máquina">${ico('alert', 16)}</button>` : ''}</div>`; }).join('')}
+      ${!closed && done === c.maquinas.length ? `<button class="pri" style="width:100%;padding:14px;font-size:16px;margin-top:6px" data-close="${esc(c.id)}">${ico('check', 18)} Cerrar colecta y registrar consignación</button>` : ''}
+    </div>`;
+  }).join('');
+  body.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { const [cid, asset] = b.dataset.go.split('|'); K$.op = { cid, asset, ph: {} }; renderMyCol(); scrollTo(0, 0); });
+  body.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { K$.op = { cid: b.dataset.close, cierre: true, ph: {} }; renderMyCol(); scrollTo(0, 0); });
+  body.querySelectorAll('[data-no]').forEach(b => b.onclick = async () => {
+    const [cid, asset] = b.dataset.no.split('|');
+    const mot = prompt('¿Por qué no puedes atender la máquina ' + asset + '? Gerencia General debe autorizarlo para que puedas cerrar la colecta.');
+    if (!mot || !mot.trim()) return;
+    b.disabled = true; try { await api('colNoAtiende', { colectaId: cid, asset, motivo: mot }); toast('Solicitud enviada a Gerencia General'); await loadCol(true); } catch (e) { b.disabled = false; alert(e.message); }
+  });
+}
+function photoBox(key, label) {
+  const p = K$.op.ph[key];
+  return `<div class="cphoto" data-ph="${key}">${p ? `<img src="${p.url}" alt="${esc(label)}"><button type="button" data-take="${key}">${ico('camera', 16)} Repetir foto</button>` : `<button type="button" class="pri big" data-take="${key}">${ico('camera', 20)} Tomar foto: ${esc(label)}</button><span class="mut" style="font-size:12px">Solo se permite foto tomada en este momento con la cámara</span>`}</div>`;
+}
+function bindPhotos(root, marks) {
+  root.querySelectorAll('[data-take]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.take;
+    try { const blob = await takePhoto(marks[k][0], marks[k][1]); const old = K$.op.ph[k]; if (old) URL.revokeObjectURL(old.url); K$.op.ph[k] = { blob, url: URL.createObjectURL(blob) }; root.querySelector(`[data-ph="${k}"]`).outerHTML = photoBox(k, marks[k][0]); bindPhotos(root, marks); }
+    catch (e) { if (!e.cancel) alert(e.message); }
+  });
+}
+async function upPhoto(k, asset, btn, txt) {
+  const p = K$.op.ph[k]; if (!p) throw new Error('Falta una foto');
+  if (p.id) return p.id;
+  btn.textContent = txt;
+  const r = await api('upload', { b64: await blobToB64(p.blob), mime: 'image/jpeg', kind: 'photo', asset }, 240000);
+  p.id = r.id; return r.id;
+}
+function renderVisit() {
+  const c = K$.d.colectas.find(x => x.id === K$.op.cid), m = c && c.maquinas.find(x => x.asset === K$.op.asset);
+  if (!m) { K$.op = null; return renderMyCol(); }
+  const mk = t => `Máq ${m.asset} · ${t} · Ruta ${c.ruta}`;
+  const marks = { ef: ['Histórico de EFECTIVO', mk('Histórico efectivo')], tj: ['Histórico de TARJETA', mk('Histórico tarjeta')] };
+  $('colBody').innerHTML = `<div class="card wide">
+    <button data-back style="margin-bottom:10px">← Volver a la ruta</button>
+    <h2>${esc(m.asset)} · ${esc(m.nombre)}</h2><p class="note" style="margin:-4px 0 12px">Toma cada foto y escribe a mano los valores exactamente como se ven. No se puede copiar ni pegar.</p>
+    <div class="cstep"><h3><span class="no">1</span>Histórico de efectivo</h3>${photoBox('ef', marks.ef[0])}<div class="fg" style="margin-top:10px">${pairBlock('ef', 'Valor del histórico de efectivo')}</div></div>
+    ${m.tarjeta ? `<div class="cstep"><h3><span class="no">2</span>Histórico de tarjeta</h3>${photoBox('tj', marks.tj[0])}<div class="fg" style="margin-top:10px">${pairBlock('tj', 'Valor del histórico de tarjeta')}</div></div>` : ''}
+    <div class="cstep"><h3><span class="no">${m.tarjeta ? 3 : 2}</span>Efectivo recogido de la máquina</h3><div class="fg">${pairBlock('rec', 'Valor recogido en efectivo')}</div></div>
+    <button class="pri" id="vSend" style="width:100%;padding:14px;font-size:16px">${ico('check', 18)} Enviar máquina</button>
+  </div>`;
+  const root = $('colBody');
+  bindPairs(root); bindPhotos(root, marks);
+  root.querySelector('[data-back]').onclick = () => { if (confirm('¿Salir sin enviar? Se perderán las fotos de esta máquina.')) { K$.op = null; renderMyCol(); } };
+  $('vSend').onclick = async e => {
+    const btn = e.currentTarget;
+    try {
+      const histEf = pairVal(root, 'ef', 'efectivo'), histTj = m.tarjeta ? pairVal(root, 'tj', 'tarjeta') : '', recogido = pairVal(root, 'rec', 'efectivo recogido');
+      if (!K$.op.ph.ef) throw new Error('Falta la foto del histórico de efectivo');
+      if (m.tarjeta && !K$.op.ph.tj) throw new Error('Falta la foto del histórico de tarjeta');
+      if (!confirm(`Confirma los valores de la máquina ${m.asset}:\n\nHistórico efectivo: $${histEf.toLocaleString('es-CO')}${m.tarjeta ? `\nHistórico tarjeta: $${(+histTj).toLocaleString('es-CO')}` : ''}\nEfectivo recogido: $${recogido.toLocaleString('es-CO')}\n\nUna vez enviada no se puede modificar.`)) return;
+      btn.disabled = true;
+      const gps = await getGps();
+      const fotoEf = await upPhoto('ef', m.asset, btn, 'Subiendo foto de efectivo…');
+      const fotoTj = m.tarjeta ? await upPhoto('tj', m.asset, btn, 'Subiendo foto de tarjeta…') : '';
+      btn.textContent = 'Enviando…';
+      await api('colVisita', { colectaId: c.id, asset: m.asset, histEf, histTj, recogido, fotoEf, fotoTj, gps });
+      Object.values(K$.op.ph).forEach(p => URL.revokeObjectURL(p.url)); K$.op = null;
+      toast(`Máquina ${m.asset} enviada`); await loadCol(true); scrollTo(0, 0);
+    } catch (x) { btn.disabled = false; btn.innerHTML = `${ico('check', 18)} Enviar máquina`; alert(x.code === 'net' ? 'Sin conexión. Las fotos siguen guardadas aquí; intenta de nuevo cuando tengas señal.' : x.message); }
+  };
+}
+function renderCierre() {
+  const c = K$.d.colectas.find(x => x.id === K$.op.cid); if (!c) { K$.op = null; return renderMyCol(); }
+  const marks = { cs: ['Comprobante de CONSIGNACIÓN', `Consignación · Ruta ${c.ruta} · ${diaStr(c.dia)}`] };
+  $('colBody').innerHTML = `<div class="card wide">
+    <button data-back style="margin-bottom:10px">← Volver a la ruta</button>
+    <h2>Cierre de colecta · Ruta ${esc(c.ruta)}</h2><p class="note" style="margin:-4px 0 12px">Registra la consignación de todo lo recogido en la ruta hoy. Solo se permite una consignación por día.</p>
+    <div class="cstep"><h3>¿Qué hiciste con el dinero?</h3>
+      <label style="display:flex;gap:8px;align-items:center;padding:6px 0;font-size:15px"><input type="radio" name="tipo" value="consignacion" checked> Lo consigné en el banco</label>
+      <label style="display:flex;gap:8px;align-items:center;padding:6px 0;font-size:15px"><input type="radio" name="tipo" value="caja"> Lo dejé en caja (oficina)</label></div>
+    <div id="csBox"><div class="cstep"><h3><span class="no">1</span>Foto del comprobante</h3>${photoBox('cs', marks.cs[0])}</div>
+    <div class="cstep"><h3><span class="no">2</span>Valor consignado</h3><div class="fg">${pairBlock('cs', 'Valor total consignado')}</div></div></div>
+    <div id="cjBox" hidden><div class="banner" style="background:var(--acc2);color:var(--ink)">Auditoría confirmará la consignación y cargará el soporte.</div></div>
+    <label style="display:block;margin:10px 0">Observación (opcional)<textarea id="csNota" rows="2" maxlength="300"></textarea></label>
+    <button class="pri" id="csSend" style="width:100%;padding:14px;font-size:16px">${ico('check', 18)} Cerrar colecta</button></div>`;
+  const root = $('colBody'); bindPairs(root); bindPhotos(root, marks);
+  const tipo = () => root.querySelector('[name=tipo]:checked').value;
+  root.querySelectorAll('[name=tipo]').forEach(r => r.onchange = () => { $('csBox').hidden = tipo() !== 'consignacion'; $('cjBox').hidden = tipo() === 'consignacion'; });
+  root.querySelector('[data-back]').onclick = () => { K$.op = null; renderMyCol(); };
+  $('csSend').onclick = async e => {
+    const btn = e.currentTarget;
+    try {
+      const t = tipo(), p = { colectaId: c.id, tipo: t, nota: $('csNota').value };
+      if (t === 'consignacion') {
+        p.valor = pairVal(root, 'cs', 'la consignación');
+        if (!K$.op.ph.cs) throw new Error('Falta la foto del comprobante de consignación');
+        if (!confirm(`Confirmas una consignación por $${p.valor.toLocaleString('es-CO')}?\nUna vez cerrada la colecta no se puede modificar.`)) return;
+        btn.disabled = true; p.foto = await upPhoto('cs', 'Consignacion ' + c.ruta, btn, 'Subiendo comprobante…');
+      } else { if (!confirm('¿Confirmas que dejaste el dinero en caja? Una vez cerrada la colecta no se puede modificar.')) return; btn.disabled = true; }
+      btn.textContent = 'Cerrando…';
+      await api('colCierre', p); K$.op = null; toast('Colecta cerrada. ¡Gracias!'); await loadCol(true);
+    } catch (x) { btn.disabled = false; btn.innerHTML = `${ico('check', 18)} Cerrar colecta`; alert(x.message); }
+  };
+}
+
+/* ---------- Programación de rutas ---------- */
+function renderProg() {
+  const d = K$.d, M = (d.maquinas || []).slice().sort((a, b) => (+a.orden || 99) - (+b.orden || 99));
+  const rutas = [...new Set(M.map(m => m.ruta).filter(Boolean))].sort();
+  const vis = d.visitas || [];
+  const ed = K$.prog.edit ? d.colectas.find(c => c.id === K$.prog.edit) : null;
+  if (!K$.prog.ruta) K$.prog.ruta = ed ? ed.ruta : rutas[0] || '';
+  const def = ed ? ed.dia : (new Date().getHours() >= 14 ? addDia(todayDia(), 1) : todayDia());
+  const RM = M.filter(m => m.ruta === K$.prog.ruta), sel = ed ? new Set(ed.maquinas) : null;
+  const L = (d.colectas || []).filter(c => c.estado !== 'Cancelada').sort((a, b) => +b.dia - +a.dia || String(a.ruta).localeCompare(b.ruta));
+  const pendAut = L.flatMap(c => (c.autoriz || []).filter(x => x.estado === 'Solicitada').map(x => ({ c, x })));
+  $('colBody').innerHTML = `
+    ${pendAut.length ? `<div class="card wide" style="border-color:var(--warn)"><h2>${ico('alert', 18)} Autorizaciones pendientes</h2>${pendAut.map(({ c, x }) => `<div class="cm-row"><div class="n"><b>Máq ${esc(x.asset)} · ${esc(c.ruta)} · ${diaStr(c.dia)}</b><span class="mut">${esc(c.operador)}: ${esc(x.motivo)}</span></div>${role() === 'admin' ? `<button class="pri" data-aut="${esc(c.id)}|${esc(x.asset)}|1">Autorizar</button><button data-aut="${esc(c.id)}|${esc(x.asset)}|0">Negar</button>` : '<span class="pill p-w">Espera a Gerencia General</span>'}</div>`).join('')}</div>` : ''}
+    <div class="card wide"><h2>${ed ? 'Editar programación' : 'Programar ruta'}</h2>
+      ${!M.length ? '<div class="banner">No hay máquinas de colecta configuradas. El administrador debe cargarlas en “Máquinas colecta”.</div>' : `
+      <form id="fP" class="fg">
+        <label>Fecha<input type="date" name="dia" value="${diaOut(def)}" required></label>
+        <label>Operador<select name="op" required><option value="">— Selecciona —</option>${(d.ops || []).map(o => `<option ${ed && ed.operador === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>
+        <label class="full">Ruta<select name="ruta">${rutas.map(r => `<option ${r === K$.prog.ruta ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>
+        <div class="full"><b>Máquinas a atender</b> <span class="mut">(las inactivas aparecen sin marcar)</span>
+          ${RM.map(m => `<label style="display:flex;flex-direction:row;gap:8px;align-items:center;padding:5px 0;font-size:14px;color:var(--ink);font-weight:500"><input type="checkbox" name="m" value="${esc(m.asset)}" ${sel ? (sel.has(m.asset) ? 'checked' : '') : yesV(m.activo) ? 'checked' : ''}> <b>${esc(m.asset)}</b> ${esc(m.nombre)} ${yesV(m.activo) ? '' : '<span class="pill p-w">Inactiva</span>'}</label>`).join('')}</div>
+        <div class="full act">${ed ? '<button type="button" id="pCancelEd">Cancelar edición</button>' : ''}<button class="pri" type="submit">${ed ? 'Guardar cambios' : 'Programar'}</button></div>
+      </form>`}</div>
+    <div class="card wide"><h2>Colectas programadas</h2>
+      <div class="tw"><table><thead><tr><th>Fecha</th><th>Ruta</th><th>Operador</th><th>Estado</th><th class="num">Máquinas enviadas</th><th>Cierre</th><th></th></tr></thead><tbody>
+      ${L.length ? L.map(c => { const n = c.enviadas != null && c.enviadas !== '' ? +c.enviadas : vis.filter(v => v.colectaId === c.id).length; return `<tr><td style="text-transform:capitalize">${esc(diaLong(c.dia))}</td><td>${esc(c.ruta)}</td><td>${esc(c.operador)}</td><td><span class="pill ${c.estado === 'Cerrada' ? 'p-ok' : c.estado === 'En curso' ? 'p-n' : 'p-w'}">${esc(c.estado)}</span></td><td class="num">${n} / ${(c.maquinas || []).length}</td><td>${esc(c.cierreTipo || '—')}</td><td>${c.estado === 'Programada' && !n ? `<button data-ed="${esc(c.id)}">Editar</button> <button data-cx="${esc(c.id)}">Cancelar</button>` : ''}</td></tr>`; }).join('') : '<tr><td colspan="7" class="empty">Aún no hay colectas programadas.</td></tr>'}
+      </tbody></table></div></div>`;
+  const f = $('fP');
+  if (f) {
+    f.elements.ruta.onchange = e => { K$.prog.ruta = e.target.value; renderProg(); };
+    f.onsubmit = async e => {
+      e.preventDefault(); const btn = e.submitter, maq = [...f.querySelectorAll('[name=m]:checked')].map(x => x.value);
+      if (!maq.length) return alert('Selecciona al menos una máquina');
+      btn.disabled = true;
+      try { await api('colProg', { id: ed ? ed.id : '', dia: diaIn(f.elements.dia.value), operador: f.elements.op.value, ruta: f.elements.ruta.value, maquinas: maq }); toast(ed ? 'Programación actualizada' : 'Ruta programada'); K$.prog.edit = null; await loadCol(true); }
+      catch (x) { btn.disabled = false; alert(x.message); }
+    };
+    if ($('pCancelEd')) $('pCancelEd').onclick = () => { K$.prog.edit = null; renderProg(); };
+  }
+  $('colBody').querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { K$.prog.edit = b.dataset.ed; K$.prog.ruta = ''; renderProg(); scrollTo(0, 0); });
+  $('colBody').querySelectorAll('[data-cx]').forEach(b => b.onclick = async () => { if (!confirm('¿Cancelar esta colecta programada?')) return; b.disabled = true; try { await api('colProg', { op: 'cancel', id: b.dataset.cx }); await loadCol(true); } catch (x) { b.disabled = false; alert(x.message); } });
+  $('colBody').querySelectorAll('[data-aut]').forEach(b => b.onclick = async () => { const [id, asset, ok] = b.dataset.aut.split('|'); b.disabled = true; try { await api('colAutoriza', { id, asset, ok: ok === '1' }); toast(ok === '1' ? 'Autorizado' : 'Negado'); await loadCol(true); } catch (x) { b.disabled = false; alert(x.message); } });
+}
+
+/* ---------- Máquinas de colecta (configuración) ---------- */
+function renderColMaq() {
+  const M = (K$.d.maquinas || []).slice().sort((a, b) => String(a.ruta).localeCompare(b.ruta) || (+a.orden || 99) - (+b.orden || 99));
+  const row = m => `<tr data-a="${esc(m.asset || '')}">
+    <td><input name="asset" value="${esc(m.asset || '')}" ${m.asset ? 'readonly' : ''} style="width:64px"></td><td><input name="nombre" value="${esc(m.nombre || '')}" style="min-width:220px"></td>
+    <td><input name="ruta" value="${esc(m.ruta || '')}" style="width:120px"></td><td><input name="ciudad" value="${esc(m.ciudad || '')}" style="width:120px"></td>
+    <td style="text-align:center"><input type="checkbox" name="tarjeta" ${yesV(m.tarjeta) ? 'checked' : ''}></td><td style="text-align:center"><input type="checkbox" name="restaTarjeta" ${yesV(m.restaTarjeta) ? 'checked' : ''}></td>
+    <td style="text-align:center"><input type="checkbox" name="activo" ${m.asset ? (yesV(m.activo) ? 'checked' : '') : 'checked'}></td><td><input name="orden" type="number" value="${esc(m.orden || '')}" style="width:56px"></td>
+    <td><input name="baseEf" type="number" value="${esc(m.baseEf || '')}" style="width:120px"></td><td><input name="baseTj" type="number" value="${esc(m.baseTj || '')}" style="width:110px"></td>
+    <td class="mut" style="font-size:12px">${m.baseMs ? fmtD(+m.baseMs) : '—'}</td><td><button class="pri" data-sv>Guardar</button></td></tr>`;
+  $('colBody').innerHTML = `<div class="card wide"><h2>Máquinas de colecta</h2>
+    <p class="note" style="margin:-4px 0 10px"><b>Resta tarjeta:</b> la venta en efectivo = histórico efectivo − histórico tarjeta. <b>Histórico base:</b> último histórico auditado; la app lo actualiza sola con cada auditoría. Modifícalo solo para el arranque o una corrección.</p>
+    <div class="tw"><table><thead><tr><th>Máq.</th><th>Nombre</th><th>Ruta</th><th>Ciudad</th><th>Tarjeta</th><th>Resta tarjeta</th><th>Activa</th><th>Orden</th><th>Histórico base efectivo</th><th>Histórico base tarjeta</th><th>Fecha base</th><th></th></tr></thead>
+    <tbody>${M.map(row).join('')}${row({})}</tbody></table></div></div>`;
+  $('colBody').querySelectorAll('[data-sv]').forEach(b => b.onclick = async () => {
+    const tr = b.closest('tr'), g = n => tr.querySelector(`[name=${n}]`), maq = {};
+    ['asset', 'nombre', 'ruta', 'ciudad', 'orden', 'baseEf', 'baseTj'].forEach(n => maq[n] = g(n).value);
+    ['tarjeta', 'restaTarjeta', 'activo'].forEach(n => maq[n] = g(n).checked);
+    b.disabled = true; try { await api('colMaqSave', { maq }); toast('Máquina guardada'); await loadCol(true); } catch (x) { b.disabled = false; alert(x.message); }
+  });
+}
+
+/* ---------- Auditoría ---------- */
+function colStats(c, V) {
+  const vs = V.filter(v => v.colectaId === c.id), aud = vs.filter(v => v.audEstado !== 'Pendiente');
+  const s = k => aud.reduce((a, v) => a + nOf(v[k]), 0);
+  return { vs, aud, n: (c.maquinas || []).length, rec: vs.reduce((a, v) => a + nOf(v.recogido), 0), ef: s('ventaEf'), tj: s('ventaTj'), tot: s('ventaTotal'), sob: s('sobrante'), allAud: vs.length && aud.length === vs.length };
+}
+function renderAud() {
+  const d = K$.d, V = d.visitas || [];
+  if (K$.audC) return renderAudDet();
+  const L = (d.colectas || []).filter(c => c.estado !== 'Cancelada' && c.estado !== 'Programada').map(c => Object.assign({ st: colStats(c, V) }, c))
+    .filter(c => K$.audAll || c.st.vs.some(v => v.audEstado === 'Pendiente') || c.estado !== 'Cerrada' || c.audEstado !== 'Auditada')
+    .sort((a, b) => +b.dia - +a.dia);
+  const pend = V.filter(v => v.audEstado === 'Pendiente').length;
+  $('colBody').innerHTML = `<div class="grid kpis">
+      <div class="card k"><span class="ki" style="color:var(--warn);background:var(--warnb)">${ico('shield', 20)}</span><div><div class="l">Máquinas por auditar</div><div class="v">${pend}</div><div class="s">históricos recibidos sin revisar</div></div></div>
+      <div class="card k"><span class="ki" style="color:var(--acc);background:var(--acc2)">${ico('truck', 20)}</span><div><div class="l">Colectas en curso</div><div class="v">${(d.colectas || []).filter(c => c.estado === 'En curso').length}</div><div class="s">operadores en ruta</div></div></div>
+      <div class="card k"><span class="ki" style="color:var(--bad);background:var(--badb)">${ico('cal', 20)}</span><div><div class="l">Consignaciones por confirmar</div><div class="v">${(d.colectas || []).filter(c => c.estado === 'Cerrada' && c.consEstado === 'Pendiente').length}</div><div class="s">ver Consignaciones</div></div></div>
+    </div>
+    <div class="card wide"><h2 style="display:flex;justify-content:space-between;align-items:center;gap:8px">Colectas por auditar <select id="aAll"><option value="0">Pendientes</option><option value="1" ${K$.audAll ? 'selected' : ''}>Todas</option></select></h2>
+    ${L.length ? L.map(c => { const p = c.st.vs.filter(v => v.audEstado === 'Pendiente').length; return `<div class="cm-row" data-c="${esc(c.id)}" style="cursor:pointer"><div class="n"><b style="text-transform:capitalize">${esc(diaLong(c.dia))} · ${esc(c.ruta)} · ${esc(c.operador)}</b>
+      <span class="mut" style="font-size:13px">${c.st.vs.length} de ${c.st.n} máquinas recibidas · ${c.st.aud.length} auditadas${c.estado === 'Cerrada' ? ' · cerrada (' + esc(c.cierreTipo) + ')' : ' · operador en ruta'}</span></div>
+      ${p ? `<span class="pill p-w">${p} por auditar</span>` : c.audEstado === 'Auditada' ? '<span class="pill p-ok">Auditada</span>' : '<span class="pill p-n">En curso</span>'}<span>›</span></div>`; }).join('') : `<div class="empty">${ico('check', 28)}<div>No hay colectas pendientes por auditar.</div></div>`}</div>`;
+  $('aAll').onchange = e => { K$.audAll = e.target.value === '1'; renderAud(); };
+  $('colBody').querySelectorAll('[data-c]').forEach(x => x.onclick = () => { K$.audC = x.dataset.c; renderAud(); scrollTo(0, 0); });
+}
+function renderAudDet() {
+  const d = K$.d, c = d.colectas.find(x => x.id === K$.audC); if (!c) { K$.audC = null; return renderAud(); }
+  const V = d.visitas || [], st = colStats(c, V), CM = {}; (d.maquinas || []).forEach(m => CM[m.asset] = m);
+  const au = {}; (c.autoriz || []).forEach(x => au[x.asset] = x);
+  const box = a => {
+    const v = st.vs.find(x => x.asset === a), m = CM[a] || {}, tj = yesV(m.tarjeta);
+    if (!v) { const x = au[a]; return `<div class="vrow"><b>${esc(a)} · ${esc(m.nombre || '')}</b> <span class="pill ${x ? 'p-n' : 'p-w'}">${x ? 'No atendida · ' + esc(x.estado) : 'Pendiente de envío'}</span>${x ? `<div class="mut" style="margin-top:4px">Motivo: ${esc(x.motivo)}</div>` : ''}</div>`; }
+    const pend = v.audEstado === 'Pendiente', older = pend && V.some(x => x.asset === a && x.audEstado === 'Pendiente' && (+x.dia < +v.dia || (+x.dia === +v.dia && +x.ms < +v.ms)));
+    let calc = '';
+    if (pend && !older) {
+      const ef = nOf(v.histEfOp), t = tj ? nOf(v.histTjOp) : 0, pE = nOf(m.baseEf), pT = tj ? nOf(m.baseTj) : 0, dE = ef - pE, dT = t - pT, vE = yesV(m.restaTarjeta) ? dE - dT : dE, sob = nOf(v.recogido) - vE;
+      calc = `<table style="font-size:13px"><tr><td class="mut">Histórico anterior</td><td>Efectivo ${money(pE)}${tj ? ` · Tarjeta ${money(pT)}` : ''} <span class="mut">(${m.baseMs ? fmtD(+m.baseMs) : '—'})</span></td></tr>
+        <tr><td class="mut">Venta calculada</td><td><b>Efectivo ${money(vE)}</b>${tj ? ` · Tarjeta ${money(dT)}` : ''}${yesV(m.restaTarjeta) ? ' <span class="mut">(efectivo − tarjeta)</span>' : ''}</td></tr>
+        <tr><td class="mut">Sobrante / faltante</td><td style="color:${sob < 0 ? 'var(--bad)' : 'var(--ok)'};font-weight:700">${sob < 0 ? 'Faltante ' + money(-sob) : 'Sobrante ' + money(sob)}</td></tr></table>${dE < 0 || dT < 0 ? '<div class="banner">El histórico digitado es menor al anterior. Revisa la foto y rechaza con el valor correcto.</div>' : ''}`;
+    }
+    const fin = !pend ? `<table style="font-size:13px"><tr><td class="mut">Histórico auditado</td><td>Efectivo ${money(v.histEf)}${tj ? ` · Tarjeta ${money(v.histTj)}` : ''}${v.audEstado === 'Rechazada' ? ` <span class="pill p-w">Corregido (operador: ${money(v.histEfOp)}${tj ? ' / ' + money(v.histTjOp) : ''})</span>` : ''}</td></tr>
+      <tr><td class="mut">Venta</td><td><b>Efectivo ${money(v.ventaEf)}</b>${tj ? ` · Tarjeta ${money(v.ventaTj)}` : ''} · Total ${money(v.ventaTotal)}</td></tr>
+      <tr><td class="mut">Recogido</td><td>${money(v.recogido)} · <b style="color:${nOf(v.sobrante) < 0 ? 'var(--bad)' : 'var(--ok)'}">${nOf(v.sobrante) < 0 ? 'Faltante ' + money(-nOf(v.sobrante)) : 'Sobrante ' + money(v.sobrante)}</b></td></tr>
+      <tr><td class="mut">Auditó</td><td>${esc(v.audBy)} · ${fmtD(+v.audMs)}${v.audNota ? ' · ' + esc(v.audNota) : ''}</td></tr></table>` : '';
+    return `<div class="vrow" data-v="${esc(v.id)}"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px"><b>${esc(a)} · ${esc(m.nombre || v.nombre)}</b><span class="pill ${pend ? 'p-w' : v.audEstado === 'Aprobada' ? 'p-ok' : 'p-n'}">${pend ? 'Por auditar' : esc(v.audEstado)}</span></div>
+      <div class="cgrid">${cthumb(v.fotoEf, 'Histórico efectivo')}${tj ? cthumb(v.fotoTj, 'Histórico tarjeta') : ''}
+        <div><div class="vtag">Digitado por el operador</div><table style="font-size:14px"><tr><td class="mut">Histórico efectivo</td><td><b>${money(v.histEfOp)}</b></td></tr>${tj ? `<tr><td class="mut">Histórico tarjeta</td><td><b>${money(v.histTjOp)}</b></td></tr>` : ''}<tr><td class="mut">Efectivo recogido</td><td><b>${money(v.recogido)}</b></td></tr><tr><td class="mut">Enviado</td><td>${fmtD(+v.ms)}${v.gps ? ` · <a href="https://maps.google.com/?q=${esc(v.gps)}" target="_blank" rel="noopener">GPS</a>` : ''}</td></tr></table></div></div>
+      ${calc}${fin}
+      ${pend ? (older ? '<div class="banner">Primero audita la visita anterior de esta máquina.</div>' : `<div class="act" style="justify-content:flex-start;margin-top:10px"><button class="pri" data-ap>${ico('check', 16)} Aprobar</button><button data-rj>Rechazar y corregir</button></div>
+        <form class="fg" data-rf hidden style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><label>Histórico efectivo real (según la foto)<input name="ef" inputmode="numeric" required></label>${tj ? '<label>Histórico tarjeta real (según la foto)<input name="tj" inputmode="numeric" required></label>' : ''}<label class="full">Observación<input name="nota" maxlength="300"></label><div class="full act"><button class="pri" type="submit">Guardar valor auditado</button></div></form>`) : ''}
+    </div>`;
+  };
+  const audSt = st.allAud && c.estado === 'Cerrada';
+  $('colBody').innerHTML = `<div class="card wide"><button data-back style="margin-bottom:10px">← Volver</button>
+    <h2 style="text-transform:capitalize">${esc(diaLong(c.dia))} · Ruta ${esc(c.ruta)} · ${esc(c.operador)}</h2>
+    <div class="meta"><div>Máquinas<b>${st.vs.length} de ${st.n} recibidas</b></div><div>Auditadas<b>${st.aud.length}</b></div>
+      <div>Venta efectivo<b>${money(st.ef)}</b></div><div>Venta tarjeta<b>${money(st.tj)}</b></div><div>Venta total<b>${money(st.tot)}</b></div>
+      <div>Recogido (operador)<b>${money(st.rec)}</b></div><div>Sobrante / faltante<b style="color:${st.sob < 0 ? 'var(--bad)' : 'var(--ok)'}">${money(st.sob)}</b></div>
+      <div>Cierre<b>${c.estado === 'Cerrada' ? esc(c.cierreTipo) + (c.cierreTipo === 'Consignación' ? ' ' + money(c.consigValor) : '') : 'En ruta'}</b></div></div>
+    ${audSt ? '<div class="banner" style="background:var(--okb);color:var(--ok)">Todos los históricos están auditados. Confirma la consignación en “Consignaciones”.</div>' : ''}
+    ${c.consigFoto ? `<div style="margin-bottom:10px">${cthumb(c.consigFoto, 'Comprobante de consignación (operador)')}</div>` : ''}
+  </div>${(c.maquinas || []).map(box).join('')}`;
+  const root = $('colBody');
+  root.querySelector('[data-back]').onclick = () => { K$.audC = null; renderAud(); };
+  root.querySelectorAll('[data-v]').forEach(el => {
+    const id = el.dataset.v, ap = el.querySelector('[data-ap]'), rj = el.querySelector('[data-rj]'), rf = el.querySelector('[data-rf]');
+    const after = async r => { const i = K$.d.visitas.findIndex(x => x.id === id); if (i >= 0 && r.visita) K$.d.visitas[i] = r.visita; await loadCol(true); };
+    if (ap) ap.onclick = async () => { ap.disabled = true; try { const r = await api('colAudit', { id, op: 'approve' }); toast('Aprobada'); await after(r); } catch (x) { ap.disabled = false; alert(x.message); } };
+    if (rj) rj.onclick = () => { rf.hidden = !rf.hidden; if (!rf.hidden) rf.elements.ef.focus(); };
+    if (rf) {
+      rf.querySelectorAll('input[inputmode]').forEach(i => i.oninput = () => { const dd = i.value.replace(/\D/g, ''); i.value = dd ? (+dd).toLocaleString('es-CO') : ''; });
+      rf.onsubmit = async e => { e.preventDefault(); const b = e.submitter; b.disabled = true; try { const r = await api('colAudit', { id, op: 'reject', histEf: nOf(rf.elements.ef.value), histTj: rf.elements.tj ? nOf(rf.elements.tj.value) : '', nota: rf.elements.nota.value }); toast('Valor auditado guardado'); await after(r); } catch (x) { b.disabled = false; alert(x.message); } };
+    }
+  });
+}
+
+/* ---------- Consignaciones (tareas de Auditoría) ---------- */
+function renderConsig() {
+  const d = K$.d, V = d.visitas || [], hoy = todayDia();
+  const P = (d.colectas || []).filter(c => c.estado === 'Cerrada' && c.consEstado === 'Pendiente').sort((a, b) => +a.dia - +b.dia);
+  const H = (d.colectas || []).filter(c => c.consEstado === 'Confirmada' || c.consEstado === 'Con diferencia').sort((a, b) => +b.bancoMs - +a.bancoMs).slice(0, 40);
+  $('colBody').innerHTML = `<div class="card wide"><h2>Consignaciones por confirmar</h2><p class="note" style="margin:-4px 0 10px">Al día siguiente de cada colecta confirma que el dinero ingresó al banco. Si el operador lo dejó en caja, confirma la consignación y adjunta el soporte.</p>
+    ${P.length ? P.map(c => { const st = colStats(c, V), due = addDia(c.dia, 1), late = hoy > due;
+      return `<div class="vrow" data-k="${esc(c.id)}"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b style="text-transform:capitalize">${esc(diaLong(c.dia))} · Ruta ${esc(c.ruta)} · ${esc(c.operador)}</b><span class="pill ${late ? 'p-b' : 'p-w'}">${c.cierreTipo === 'Caja' ? 'Dejado en caja' : 'Consignación'} · confirmar el ${diaStr(due)}${late ? ' (vencida)' : ''}</span></div>
+      <div class="cgrid" style="margin-top:8px">${c.consigFoto ? cthumb(c.consigFoto, 'Comprobante del operador') : ''}
+        <table style="font-size:14px"><tr><td class="mut">Recogido en máquinas</td><td><b>${money(st.rec)}</b></td></tr><tr><td class="mut">Venta efectivo (históricos)</td><td><b>${st.allAud ? money(st.ef) : 'Falta auditar'}</b></td></tr>${c.cierreTipo === 'Consignación' ? `<tr><td class="mut">Consignado según operador</td><td><b>${money(c.consigValor)}</b></td></tr>` : ''}</table></div>
+      ${!st.allAud ? `<div class="banner">Primero audita todos los históricos de esta colecta. <a href="#auditoria" data-goa="${esc(c.id)}">Ir a auditar</a></div>` : `<form class="fg" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
+        <label>Valor que ingresó al banco<input name="valor" inputmode="numeric" required></label>
+        <label>${c.cierreTipo === 'Caja' ? 'Soporte de la consignación *' : 'Soporte del banco (opcional)'}<input name="sop" type="file" accept="image/*" ${c.cierreTipo === 'Caja' ? 'required' : ''}></label>
+        <label class="full">Observación<input name="nota" maxlength="300"></label><div class="full act"><button class="pri" type="submit">Confirmar consignación</button></div></form>`}</div>`; }).join('') : `<div class="empty">${ico('check', 28)}<div>No hay consignaciones pendientes.</div></div>`}</div>
+    <div class="card wide"><h2>Consignaciones confirmadas</h2><div class="tw"><table><thead><tr><th>Fecha colecta</th><th>Ruta</th><th>Operador</th><th>Tipo</th><th class="num">Recogido</th><th class="num">Venta efectivo</th><th class="num">Ingresó al banco</th><th class="num">Diferencia</th><th>Estado</th><th>Soporte</th></tr></thead><tbody>
+    ${H.length ? H.map(c => { const st = colStats(c, V), dif = nOf(c.bancoValor) - st.rec; return `<tr><td>${diaStr(c.dia)}</td><td>${esc(c.ruta)}</td><td>${esc(c.operador)}</td><td>${esc(c.cierreTipo)}</td><td class="num">${money(st.rec)}</td><td class="num">${money(st.ef)}</td><td class="num">${money(c.bancoValor)}</td><td class="num" style="color:${dif < 0 ? 'var(--bad)' : ''}">${money(dif)}</td><td><span class="pill ${c.consEstado === 'Confirmada' ? 'p-ok' : 'p-b'}">${esc(c.consEstado)}</span></td><td>${c.soporteFoto ? `<a href="https://drive.google.com/file/d/${esc(c.soporteFoto)}/view" target="_blank" rel="noopener">Ver</a>` : c.consigFoto ? `<a href="https://drive.google.com/file/d/${esc(c.consigFoto)}/view" target="_blank" rel="noopener">Ver</a>` : '—'}</td></tr>`; }).join('') : '<tr><td colspan="10" class="empty">Sin registros en el periodo.</td></tr>'}</tbody></table></div></div>`;
+  const root = $('colBody');
+  root.querySelectorAll('[data-goa]').forEach(a => a.onclick = () => { K$.audC = a.dataset.goa; });
+  root.querySelectorAll('[data-k]').forEach(el => {
+    const f = el.querySelector('form'); if (!f) return; const id = el.dataset.k;
+    f.elements.valor.oninput = () => { const dd = f.elements.valor.value.replace(/\D/g, ''); f.elements.valor.value = dd ? (+dd).toLocaleString('es-CO') : ''; };
+    f.onsubmit = async e => {
+      e.preventDefault(); const b = e.submitter; b.disabled = true;
+      try {
+        let soporte = '';
+        const file = f.elements.sop.files[0];
+        if (file) { b.textContent = 'Subiendo soporte…'; const r = await api('upload', { b64: await blobToB64(file), mime: file.type || 'image/jpeg', kind: 'photo', asset: 'Soporte consignacion' }, 240000); soporte = r.id; }
+        b.textContent = 'Guardando…';
+        await api('colConsig', { id, valor: nOf(f.elements.valor.value), soporte, nota: f.elements.nota.value });
+        toast('Consignación confirmada'); await loadCol(true);
+      } catch (x) { b.disabled = false; b.textContent = 'Confirmar consignación'; alert(x.message); }
+    };
+  });
+}
+
+/* ---------- Ventas por periodo ---------- */
+function renderVentas() {
+  const d = K$.d, f = K$.v, hoy = todayDia();
+  if (!f.desde) { f.desde = Math.floor(hoy / 100) * 100 + 1; f.hasta = hoy; }
+  const CM = {}; (d.maquinas || []).forEach(m => CM[m.asset] = m);
+  const all = (d.visitas || []).filter(v => +v.dia >= f.desde && +v.dia <= f.hasta);
+  const pend = all.filter(v => v.audEstado === 'Pendiente').length;
+  const A = all.filter(v => v.audEstado !== 'Pendiente');
+  const opts = (k, cur) => [...new Set(A.map(v => v[k]).filter(Boolean))].sort().map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const F = A.filter(v => (!f.ciudad || v.ciudad === f.ciudad) && (!f.ruta || v.ruta === f.ruta) && (!f.op || v.operador === f.op) && (!f.maq || v.asset === f.maq));
+  const sum = (L, k) => L.reduce((a, v) => a + nOf(v[k]), 0);
+  const tot = { ef: sum(F, 'ventaEf'), tj: sum(F, 'ventaTj'), t: sum(F, 'ventaTotal'), rec: sum(F, 'recogido'), sob: F.reduce((a, v) => a + Math.max(0, nOf(v.sobrante)), 0), fal: F.reduce((a, v) => a + Math.min(0, nOf(v.sobrante)), 0) };
+  const group = (keyFn, labelFn) => { const o = {}; F.forEach(v => { const k = keyFn(v); (o[k] = o[k] || []).push(v); }); return Object.entries(o).map(([k, L]) => ({ k, l: labelFn ? labelFn(k, L) : k, n: L.length, ef: sum(L, 'ventaEf'), tj: sum(L, 'ventaTj'), t: sum(L, 'ventaTotal'), rec: sum(L, 'recogido'), dif: sum(L, 'sobrante') })); };
+  const tbl = (title, rows, first) => `<div class="card wide"><h2>${title}</h2><div class="tw"><table><thead><tr><th>${first}</th><th class="num">Visitas</th><th class="num">Efectivo</th><th class="num">Tarjeta</th><th class="num">Venta total</th><th class="num">Recogido</th><th class="num">Sobrante / faltante</th></tr></thead><tbody>
+    ${rows.length ? rows.map(r => `<tr><td>${r.l}</td><td class="num">${r.n}</td><td class="num">${money(r.ef)}</td><td class="num">${money(r.tj)}</td><td class="num"><b>${money(r.t)}</b></td><td class="num">${money(r.rec)}</td><td class="num" style="color:${r.dif < 0 ? 'var(--bad)' : ''}">${money(r.dif)}</td></tr>`).join('') + `<tr style="border-top:2px solid var(--line)"><td><b>Total</b></td><td class="num"><b>${F.length}</b></td><td class="num"><b>${money(tot.ef)}</b></td><td class="num"><b>${money(tot.tj)}</b></td><td class="num"><b>${money(tot.t)}</b></td><td class="num"><b>${money(tot.rec)}</b></td><td class="num"><b>${money(tot.sob + tot.fal)}</b></td></tr>` : '<tr><td colspan="7" class="empty">Sin ventas auditadas en el periodo.</td></tr>'}</tbody></table></div></div>`;
+  const K = (ic, l, v, s, cls) => `<div class="card k"><span class="ki" style="color:var(${cls});background:color-mix(in srgb,var(${cls}) 13%,transparent)">${ico(ic, 20)}</span><div><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div></div>`;
+  const byDay = group(v => String(v.dia)).sort((a, b) => +a.k - +b.k);
+  $('colBody').innerHTML = `<div class="bar" style="flex-wrap:wrap">
+      <label class="mut" style="display:flex;gap:6px;align-items:center">Desde <input type="date" id="vD" value="${diaOut(f.desde)}"></label>
+      <label class="mut" style="display:flex;gap:6px;align-items:center">Hasta <input type="date" id="vH" value="${diaOut(f.hasta)}"></label>
+      <select id="vC"><option value="">Todas las ciudades</option>${opts('ciudad', f.ciudad)}</select>
+      <select id="vR"><option value="">Todas las rutas</option>${opts('ruta', f.ruta)}</select>
+      <select id="vO"><option value="">Todos los operadores</option>${opts('operador', f.op)}</select>
+      <select id="vM"><option value="">Todas las máquinas</option>${[...new Set(A.map(v => v.asset))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map(a => `<option value="${esc(a)}" ${a === f.maq ? 'selected' : ''}>${esc(a)} · ${esc((CM[a] || {}).nombre || '')}</option>`).join('')}</select>
+      <button id="vCsv">${ico('dl', 16)} Descargar detalle</button></div>
+    ${pend ? `<div class="banner">${pend} máquina(s) del periodo aún no están auditadas y no se incluyen en las ventas.</div>` : ''}
+    <div class="grid kpis">${K('chart', 'Venta total', money(tot.t), `${F.length} visitas auditadas`, '--acc')}${K('cash', 'Venta en efectivo', money(tot.ef), 'según históricos', '--ok')}${K('card', 'Venta con tarjeta', money(tot.tj), 'según históricos', '--c8')}${K('box', 'Efectivo recogido', money(tot.rec), 'reportado por operadores', '--c4')}${K('alert', 'Faltantes', money(-tot.fal), `sobrantes ${money(tot.sob)}`, tot.fal ? '--bad' : '--ok')}</div>
+    <div class="card wide"><h2>Venta por día</h2><div id="vBars"></div></div>
+    ${tbl('Ventas por día', byDay.map(r => Object.assign(r, { l: `<span style="text-transform:capitalize">${esc(diaLong(r.k))}</span>` })), 'Día')}
+    ${tbl('Ventas por ciudad', group(v => v.ciudad || 'Sin ciudad', k => esc(k)).sort((a, b) => b.t - a.t), 'Ciudad')}
+    ${tbl('Ventas por ruta', group(v => v.ruta || '—', k => esc(k)).sort((a, b) => b.t - a.t), 'Ruta')}
+    ${tbl('Ventas por operador', group(v => v.operador || '—', k => esc(k)).sort((a, b) => b.t - a.t), 'Operador')}
+    ${tbl('Ventas por máquina', group(v => v.asset, (k, L) => `<b>${esc(k)}</b> · ${esc(L[0].nombre || '')}`).sort((a, b) => b.t - a.t), 'Máquina')}`;
+  bars($('vBars'), byDay.map(r => ({ l: diaStr(r.k).slice(0, 5), v: r.t, ef: r.ef, tj: r.tj })), Math.max(1, ...byDay.map(r => r.t)), r => `${money(r.v)} (ef ${money(r.ef)} · tj ${money(r.tj)})`, () => 'var(--acc)');
+  if (!byDay.length) $('vBars').innerHTML = '<div class="empty">Sin ventas auditadas en el periodo.</div>';
+  const reload = async () => { f.desde = diaIn($('vD').value) || f.desde; f.hasta = diaIn($('vH').value) || f.hasta; await loadCol(true); if (curView() === 'ventas') renderVentas(); };
+  $('vD').onchange = reload; $('vH').onchange = reload;
+  $('vC').onchange = e => { f.ciudad = e.target.value; renderVentas(); }; $('vR').onchange = e => { f.ruta = e.target.value; renderVentas(); };
+  $('vO').onchange = e => { f.op = e.target.value; renderVentas(); }; $('vM').onchange = e => { f.maq = e.target.value; renderVentas(); };
+  $('vCsv').onclick = () => {
+    const q = x => { const s = String(x ?? ''); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const head = ['Fecha', 'Ciudad', 'Ruta', 'Operador', 'Máquina', 'Nombre', 'Histórico efectivo', 'Histórico tarjeta', 'Histórico anterior efectivo', 'Histórico anterior tarjeta', 'Resta tarjeta', 'Venta efectivo', 'Venta tarjeta', 'Venta total', 'Recogido', 'Sobrante/faltante', 'Auditoría', 'Auditó'];
+    const rows = F.slice().sort((a, b) => +a.dia - +b.dia || String(a.asset).localeCompare(b.asset)).map(v => [diaStr(v.dia), v.ciudad, v.ruta, v.operador, v.asset, v.nombre, v.histEf, v.histTj, v.prevEf, v.prevTj, v.resta, v.ventaEf, v.ventaTj, v.ventaTotal, v.recogido, v.sobrante, v.audEstado, v.audBy]);
+    const csv = '﻿' + [head, ...rows].map(r => r.map(q).join(';')).join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = `ventas_${f.desde}_${f.hasta}.csv`; a.click();
+  };
+}
+
+/* ---------- Faltantes ---------- */
+function faltItems() {
+  const d = K$.d, V = d.visitas || [];
+  const a = V.filter(v => v.audEstado !== 'Pendiente' && nOf(v.sobrante) < 0).map(v => ({ tipo: 'maq', id: v.id, dia: v.dia, ruta: v.ruta, ciudad: v.ciudad, op: v.operador, que: `Máq ${v.asset} · ${v.nombre}`, base: nOf(v.ventaEf), real: nOf(v.recogido), falt: -nOf(v.sobrante), est: v.faltEstado || 'Pendiente', v }));
+  const b = (d.colectas || []).filter(c => c.consEstado === 'Con diferencia').map(c => { const st = colStats(c, V), base = Math.max(st.rec, st.ef); return { tipo: 'consig', id: c.id, dia: c.dia, ruta: c.ruta, ciudad: c.ciudad, op: c.operador, que: 'Consignación de la ruta', base, real: nOf(c.bancoValor), falt: base - nOf(c.bancoValor), est: c.faltEstado || 'Pendiente', c, st }; });
+  return a.concat(b).sort((x, y) => +y.dia - +x.dia);
+}
+function renderFalt() {
+  const L = faltItems().filter(x => K$.fEst === 'todos' ? true : K$.fEst === 'abiertos' ? x.est !== 'Cerrado' : x.est === K$.fEst);
+  $('colBody').innerHTML = `<div class="card wide"><h2 style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">Faltantes <select id="fEst">${[['abiertos', 'Abiertos'], ['Pendiente', 'Pendientes'], ['Escalado a RH', 'Escalados a RH'], ['Cerrado', 'Cerrados'], ['todos', 'Todos']].map(([v, l]) => `<option value="${v}" ${K$.fEst === v ? 'selected' : ''}>${l}</option>`).join('')}</select></h2>
+    <p class="note" style="margin:-4px 0 10px">Faltante en máquina: el efectivo recogido es menor a la venta en efectivo por históricos. Faltante en consignación: lo que ingresó al banco es menor a lo recogido o a la venta. Descarga el reporte para escalar la novedad a Talento Humano.</p>
+    <div class="tw"><table><thead><tr><th>Fecha</th><th>Ruta</th><th>Operador</th><th>Novedad</th><th class="num">Debía ser</th><th class="num">Reportado</th><th class="num">Faltante</th><th>Estado</th><th></th></tr></thead><tbody>
+    ${L.length ? L.map((x, k) => `<tr><td>${diaStr(x.dia)}</td><td>${esc(x.ruta)}</td><td>${esc(x.op)}</td><td>${esc(x.que)}</td><td class="num">${money(x.base)}</td><td class="num">${money(x.real)}</td><td class="num" style="color:var(--bad);font-weight:700">${money(x.falt)}</td>
+      <td><select data-st="${k}">${['Pendiente', 'Escalado a RH', 'Cerrado'].map(s => `<option ${s === x.est ? 'selected' : ''}>${s}</option>`).join('')}</select></td><td><button data-rep="${k}">${ico('dl', 15)} Reporte</button></td></tr>`).join('') : '<tr><td colspan="9" class="empty">No hay faltantes con este filtro.</td></tr>'}</tbody></table></div></div>`;
+  $('fEst').onchange = e => { K$.fEst = e.target.value; renderFalt(); };
+  $('colBody').querySelectorAll('[data-st]').forEach(s => s.onchange = async () => { const x = L[+s.dataset.st]; s.disabled = true; try { await api('colFalt', { tipo: x.tipo, id: x.id, estado: s.value }); toast('Estado actualizado'); await loadCol(true); } catch (e) { s.disabled = false; alert(e.message); } });
+  $('colBody').querySelectorAll('[data-rep]').forEach(b => b.onclick = () => faltReport(L[+b.dataset.rep]));
+}
+function faltReport(x) {
+  const logo = new URL('logo.png', location.href).href, img = id => id ? `<figure><img src="https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w900"><figcaption>${'{c}'}</figcaption></figure>` : '';
+  const fig = (id, cap) => img(id).replace('{c}', esc(cap));
+  const v = x.v, c = x.c, cons = 'F-' + String(x.dia) + '-' + String(x.id).replace(/[^A-Z0-9]/gi, '').slice(-8).toUpperCase();
+  const rows = x.tipo === 'maq'
+    ? [['Histórico anterior efectivo', money(v.prevEf)], ['Histórico actual efectivo (auditado)', money(v.histEf)], ...(v.histTj !== '' ? [['Histórico anterior tarjeta', money(v.prevTj)], ['Histórico actual tarjeta (auditado)', money(v.histTj)], ['Venta con tarjeta', money(v.ventaTj)]] : []), ['Regla de cálculo', v.resta === 'Sí' ? 'Efectivo = diferencia efectivo − diferencia tarjeta' : 'Efectivo = diferencia del histórico de efectivo'], ['Venta en efectivo según históricos', money(v.ventaEf)], ['Efectivo recogido reportado por el operador', money(v.recogido)]]
+    : [['Efectivo recogido en máquinas (reportado)', money(x.st.rec)], ['Venta en efectivo según históricos (auditada)', money(x.st.ef)], ['Tipo de cierre', c.cierreTipo], ...(c.cierreTipo === 'Consignación' ? [['Consignado según el operador', money(c.consigValor)]] : []), ['Valor que ingresó al banco (Auditoría)', money(c.bancoValor)]];
+  const desc = x.tipo === 'maq'
+    ? `En la auditoría de la colecta del ${diaStr(x.dia)}, ruta ${x.ruta}, máquina ${v.asset} (${v.nombre}), el efectivo recogido reportado por el operador ${x.op} (${money(v.recogido)}) es inferior a la venta en efectivo calculada con los históricos de la máquina (${money(v.ventaEf)}), lo que genera un faltante de ${money(x.falt)}.`
+    : `En la confirmación de la consignación de la colecta del ${diaStr(x.dia)}, ruta ${x.ruta}, a cargo del operador ${x.op}, el valor que ingresó al banco (${money(c.bancoValor)}) es inferior al valor que debía consignarse (${money(x.base)}), lo que genera un faltante de ${money(x.falt)}.`;
+  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Reporte de faltante ${cons}</title><style>
+    body{font-family:Arial,sans-serif;color:#1c2430;margin:28px;font-size:13px}h1{font-size:18px;margin:0;color:#00A0D2}.hd{display:flex;justify-content:space-between;align-items:center;border-bottom:4px solid #00A0D2;padding-bottom:10px;margin-bottom:16px}
+    .hd img{height:46px}.cons{text-align:right;font-size:12px;color:#555}table{border-collapse:collapse;width:100%;margin:8px 0 14px}td,th{border:1px solid #cfd6de;padding:6px 8px;text-align:left}th{background:#e3f3fa;width:42%}
+    h2{font-size:14px;margin:18px 0 6px;color:#ED3142;text-transform:uppercase;letter-spacing:.04em}.tot{font-size:16px;font-weight:700;color:#ED3142}
+    .ev{display:flex;gap:12px;flex-wrap:wrap}figure{margin:0;width:48%}figure img{width:100%;border:1px solid #cfd6de;border-radius:6px}figcaption{font-size:11px;color:#555}
+    .lines div{border-bottom:1px solid #999;height:26px}.firmas{display:grid;grid-template-columns:1fr 1fr;gap:40px 40px;margin-top:40px}.firmas div{border-top:1px solid #333;padding-top:6px;font-size:12px}
+    @media print{body{margin:14mm}button{display:none}}</style></head><body>
+    <div class="hd"><img src="${logo}" alt="Mundo Vending"><div><h1>REPORTE DE FALTANTE EN COLECTA</h1><div class="cons">Consecutivo ${cons}<br>Generado: ${new Date().toLocaleString('es-CO')}</div></div></div>
+    <h2>Datos de la novedad</h2><table><tr><th>Fecha de la colecta</th><td>${diaStr(x.dia)}</td></tr><tr><th>Ciudad / Ruta</th><td>${esc(x.ciudad || '')} · ${esc(x.ruta)}</td></tr><tr><th>Operador responsable</th><td>${esc(x.op)}</td></tr><tr><th>Novedad</th><td>${esc(x.que)}</td></tr>
+      ${x.tipo === 'maq' ? `<tr><th>Auditado por</th><td>${esc(v.audBy)} · ${v.audMs ? new Date(+v.audMs).toLocaleString('es-CO') : ''}</td></tr>` : `<tr><th>Confirmado por</th><td>${esc(c.bancoBy)} · ${c.bancoMs ? new Date(+c.bancoMs).toLocaleString('es-CO') : ''}</td></tr>`}</table>
+    <h2>Valores</h2><table>${rows.map(r => `<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join('')}<tr><th>Valor faltante</th><td class="tot">${money(x.falt)}</td></tr></table>
+    <h2>Descripción</h2><p>${esc(desc)}</p><p>Se escala la novedad al área de Talento Humano para el proceso correspondiente, de acuerdo con las obligaciones del operador sobre el manejo del dinero de la compañía.</p>
+    <h2>Evidencias</h2><div class="ev">${x.tipo === 'maq' ? fig(v.fotoEf, 'Histórico de efectivo') + fig(v.fotoTj, 'Histórico de tarjeta') : fig(c.consigFoto, 'Comprobante del operador') + fig(c.soporteFoto, 'Soporte de consignación')}</div>
+    <h2>Descargos del operador</h2><div class="lines"><div></div><div></div><div></div><div></div></div>
+    <div class="firmas"><div>Operador: ${esc(x.op)}<br>C.C.</div><div>Auditoría de colectas</div><div>Gerencia de Operaciones</div><div>Talento Humano</div></div>
+    <p style="margin-top:24px"><button onclick="print()">Imprimir / Guardar PDF</button></p></body></html>`;
+  const w = window.open('', '_blank'); if (!w) return alert('Permite las ventanas emergentes para descargar el reporte.');
+  w.document.write(html); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (e) { } }, 900);
 }
 
 /* ===================== Filtros ===================== */
