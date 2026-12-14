@@ -60,6 +60,7 @@ const IC = {
   flip: '<path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
   brief: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/>'
 };
 const ico = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n] || ""}</svg>`;
@@ -196,7 +197,7 @@ $('bOut').onclick = () => { if (confirm('¿Cerrar sesión en este dispositivo?')
 /* ===================== Navegación ===================== */
 const CRMV = [['crm', 'Tablero', 'grid'], ['leads', 'Leads', 'brief']];
 const modOf = v => (v === 'crm' || v === 'leads') ? 'crm' : 'tec';
-const MODS = { tec: { n: 'Técnico', s: 'Módulo Técnico', i: 'wrench', home: 'tablero' }, crm: { n: 'Comercial · CRM', s: 'Módulo Comercial · CRM', i: 'brief', home: 'crm' } };
+const MODS = { tec: { n: 'Técnico', s: 'Módulo Técnico', i: 'gear', home: 'tablero' }, crm: { n: 'Comercial · CRM', s: 'Módulo Comercial · CRM', i: 'brief', home: 'crm' } };
 function views() {
   if (isCom()) return CRMV;
   if (isOp()) return [['servicios', 'Mis servicios', 'wrench'], ['reportar', 'Reportar', 'camera', 1], ['mis', 'Mis reportes', 'list']];
@@ -1266,6 +1267,7 @@ function renderCrm(fromData) {
       ${K('clock', 'Acciones para hoy o vencidas', due, 'según la próxima acción', due ? '--bad' : '--ok', 'due')}
       ${K('alert', 'Sin gestión', stale, 'sin próxima acción o +7 días sin movimiento', stale ? '--warn' : '--ok', 'stale')}
       ${K('check', 'Ganados este mes', wonM.length, `${cop(wonM.reduce((a, l) => a + (+l.consumoEst || 0), 0))} / mes`, '--ok', 'won')}
+      ${K('list', 'Máquinas solicitadas', TIPOS.reduce((a, t) => a + qtyBy(open, t), 0), TIPOS.map(t => qtyBy(open, t) + ' ' + (t === 'Bebidas frías' ? 'bebidas' : t.toLowerCase())).join(' · ') + ' · en leads abiertos', '--c4', 'open')}
       ${K('machine', 'Máquinas por instalar', C.inst.filter(x => x.estado !== 'Instalada').reduce((a, x) => a + (+x.cantidad || 0), 0), TIPOS.map(t => C.inst.filter(x => x.estado !== 'Instalada' && x.tipo === t).reduce((a, x) => a + (+x.cantidad || 0), 0) + ' ' + (t === 'Bebidas frías' ? 'bebidas' : t.toLowerCase())).join(' · '), '--bad', 'won')}
       ${K('down', 'Tasa de conversión', won + lost ? Math.round(won / (won + lost) * 100) + ' %' : '—', `${won} ganados · ${lost} perdidos`, '--c8', '')}
     </div>
@@ -1285,12 +1287,13 @@ function renderCrm(fromData) {
   if (mode === 'crm') {
   const stages = C.etapas.filter(e => !CLOSED(e));
   const fun = stages.map(e => { const x = open.filter(l => l.etapa === e); return { l: e, v: x.length, val: x.reduce((a, l) => a + (+l.consumoEst || 0), 0), fn: () => { C.f = Object.assign(C.f, { etapa: e, open: '', flag: '', ciudad: '' }); goLeads(); } }; });
-  bars($('cFun'), fun.some(x => x.v) ? fun : [], Math.max(1, ...fun.map(x => x.v)), r => `${r.v} · ${cop(r.val)}`, () => 'var(--acc)');
+  bars($('cFun'), fun.some(x => x.v) ? fun : [], Math.max(1, ...fun.map(x => x.v)), r => `${r.v} · ${cop(r.val)}`, r => `var(${ETC[r.l] || '--acc'})`);
   if (!fun.some(x => x.v)) $('cFun').innerHTML = '<div class="empty">Sin leads abiertos.</div>';
   if (role() === 'admin' && !C.f.owner) {
     const ow = {}; open.forEach(l => { const k = l.owner || '—'; (ow[k] = ow[k] || { v: 0, val: 0 }).v++; ow[k].val += +l.consumoEst || 0; });
     const rr = Object.entries(ow).map(([l, o]) => ({ l, v: o.v, val: o.val, fn: () => { C.f = Object.assign(C.f, { owner: l, open: '1', etapa: '', flag: '' }); goLeads(); } })).sort((a, b) => b.v - a.v);
-    bars($('cSide'), rr, rr[0]?.v || 1, r => `${r.v} · ${cop(r.val)}`, () => 'var(--c2)');
+    const PAL = ['#00A0D2', '#ED3142', '#7C4DCC', '#F59E0B', '#16A34A', '#0D9488', '#DB2777', '#8B5A2B'], sl = [...new Set([...C.sellers, ...C.leads.map(l => l.owner)].filter(Boolean))].sort();
+    bars($('cSide'), rr, rr[0]?.v || 1, r => `${r.v} · ${cop(r.val)}`, r => PAL[Math.max(0, sl.indexOf(r.l)) % PAL.length]);
     if (!rr.length) $('cSide').innerHTML = '<div class="empty">Sin leads abiertos.</div>';
   } else {
     $('cSide').innerHTML = acts.length ? `<div class="tl">${acts.map(l => { const n = nextState(l); return `<div class="it op" data-l="${esc(l.id)}" style="cursor:pointer"><div><b>${esc(l.empresa)}</b> ${etPill(l.etapa)}</div><div style="color:${n.cls};font-weight:600;font-size:13px">${esc(n.txt)}</div><div class="mut" style="font-size:12px">${esc(l.proxAccion || 'Define la próxima acción')}</div></div>`; }).join('')}</div>` : '<div class="empty">No tienes acciones pendientes en los próximos 3 días.</div>';
