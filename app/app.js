@@ -222,6 +222,11 @@ function curViewDefault() { return views()[0][0]; }
 /* ===================== Datos ===================== */
 function applyData(j) {
   S.machines = j.machines || []; S.inc = j.inc || []; S.techs = j.techs || []; S.cities = j.cities || S.cities || {}; S.rev = j.rev;
+  // Códigos siempre como texto (la hoja puede guardar 220 como número) y cada novedad enlazada a su máquina
+  S.machines.forEach(m => { m.id = String(m.id == null ? '' : m.id).trim(); m.asset = String(m.asset == null ? '' : m.asset).trim(); });
+  const nk = v => String(v == null ? '' : v).trim().toLowerCase(), ix = {};
+  S.machines.forEach(m => { ix['i:' + nk(m.id)] = m.id; if (m.asset && !ix['a:' + nk(m.asset)]) ix['a:' + nk(m.asset)] = m.id; if (m.name && !ix['n:' + nk(m.name)]) ix['n:' + nk(m.name)] = m.id; });
+  S.inc.forEach(i => { const a = nk(i.asset); i.mid = ix['i:' + a] || ix['a:' + a] || ix['n:' + nk(i.machine)] || String(i.asset == null ? '' : i.asset).trim(); });
   if (j.me) { S.user = { ...S.user, ...j.me }; localStorage.setItem('mv_user', JSON.stringify(S.user)); }
   S.snapMs = Math.max(0, ...S.machines.map(m => m.lastCommMs || 0)) || null;
   S.loaded = true;
@@ -461,7 +466,7 @@ function whenMs() {
   if (R.when === 'x') return fromLocalInput($('rWhenX').value) || now;
   return now;
 }
-function machineById(id) { return S.machines.find(m => m.id === id); }
+function machineById(id) { return S.machines.find(m => m.id === String(id)); }
 function recentIds() { return jparse(localStorage.getItem('mv_recent')) || []; }
 function renderReport() {
   const el = $('v-reportar');
@@ -606,12 +611,12 @@ const routeFilter = () => $("fRoute").value;
 const machinesInScope = () => { const r = routeFilter(); return S.machines.filter(m => !r || m.route === r); };
 const incInPeriod = p => { const r = routeFilter(); return S.inc.filter(i => (!r || i.route === r) && i.startMs < p.b && (!i.closedMs || i.closedMs > p.a)); };
 function machineStats(p) {
-  const by = {}; for (const i of incInPeriod(p)) (by[i.asset] || (by[i.asset] = [])).push(i);
+  const by = {}; for (const i of incInPeriod(p)) (by[i.mid] || (by[i.mid] = [])).push(i);
   const span = p.b - p.a;
   return machinesInScope().map(m => {
     const L = by[m.id] || [];
     const down = merged(L.filter(isDown), p), deg = merged(L.filter(i => i.impact === "parcial"), p);
-    const open = S.inc.filter(i => i.asset === m.id && i.status !== "Cerrada");
+    const open = S.inc.filter(i => i.mid === m.id && i.status !== "Cerrada");
     const st = open.some(isDown) ? "down" : open.some(i => i.impact === "parcial") ? "deg" : open.some(isPrev) ? "prev" : "ok";
     return { m, n: L.length, down, deg, av: 1 - down / span, st, open };
   });
@@ -671,7 +676,7 @@ function trend(p) {
   const day = 24 * H, N = machinesInScope().length || 1, out = [];
   const start = new Date(p.a); start.setHours(0, 0, 0, 0);
   const r = routeFilter(), L = S.inc.filter(i => isDown(i) && (!r || i.route === r));
-  const by = {}; for (const i of L) (by[i.asset] || (by[i.asset] = [])).push(i);
+  const by = {}; for (const i of L) (by[i.mid] || (by[i.mid] = [])).push(i);
   for (let t = start.getTime(); t < p.b; t += day) {
     const q = { a: Math.max(t, p.a), b: Math.min(t + day, p.b) }; if (q.b <= q.a) continue;
     let d = 0; for (const a in by) d += merged(by[a], q);
@@ -767,10 +772,10 @@ function renderPri() {
   if ($('dlg').open || $("tPri").contains(document.activeElement)) return;
   const r = routeFilter(), open = S.inc.filter(i => i.status !== "Cerrada" && (!r || i.route === r)), now = Date.now();
   const pend = open.filter(i => !i.assignedTo).sort((a, b) => (isPrev(a) - isPrev(b)) || (a.impact === "parcial") - (b.impact === "parcial") || a.startMs - b.startMs);
-  const rep = a => S.inc.filter(x => x.asset === a && x.startMs > now - 30 * 24 * H).length;
+  const rep = a => S.inc.filter(x => (x.mid === a || x.asset === a) && x.startMs > now - 30 * 24 * H).length;
   const keep = {}; $("tPri").querySelectorAll("tr[data-i]").forEach(tr => { keep[tr.dataset.i] = {}; tr.querySelectorAll("[data-f]").forEach(x => { if ("value" in x && x.tagName !== "BUTTON") keep[tr.dataset.i][x.dataset.f] = x.value; }); });
   const opts = techOpts('', techList().length ? 'Seleccionar…' : 'No hay personas activas');
-  $("tPri").innerHTML = pend.length ? pend.map(i => { const n = rep(i.asset); return `<tr data-i="${esc(i.id)}" style="cursor:default">
+  $("tPri").innerHTML = pend.length ? pend.map(i => { const n = rep(i.mid); return `<tr data-i="${esc(i.id)}" style="cursor:default">
     <td>${fmtH((now - i.startMs) / H)}<div class="mut" style="font-size:11px">${fmtD(i.startMs)}</div></td>
     <td class="wrap">${esc(i.machine)}<div class="mut" style="font-size:11px">${esc(i.route)}</div></td>
     <td>${esc(i.category)}<div>${impactPill(i)}</div></td>
@@ -875,8 +880,8 @@ function gallery(list) {
     : `<a href="https://drive.google.com/file/d/${esc(m.id)}/view" target="_blank" rel="noopener"><img src="https://drive.google.com/thumbnail?id=${esc(m.id)}&sz=w800" loading="lazy" alt="Evidencia" onerror="this.outerHTML='<span class=evf>${ico('camera', 22).replace(/"/g, '&quot;')}Ver foto en Drive</span>'"></a>`).join('')}</div>`;
 }
 function openMachine(id) {
-  const m = S.machines.find(x => x.id === id); if (!m) return;
-  const L = S.inc.filter(i => i.asset === id).sort((a, b) => b.startMs - a.startMs);
+  id = String(id); const m = S.machines.find(x => x.id === id); if (!m) return;
+  const L = S.inc.filter(i => i.mid === id).sort((a, b) => b.startMs - a.startMs);
   const p = period(), span = p.b - p.a, inP = L.filter(i => i.startMs < p.b && (!i.closedMs || i.closedMs > p.a));
   const down = merged(inP.filter(isDown), p);
   const all = { a: Math.min(...L.map(i => i.startMs), Date.now()), b: Date.now() };
@@ -1059,7 +1064,7 @@ $("fileImp").onchange = async e => {
   const ix = n => h.indexOf(n);
   e.target.value = "";
   if (ix("Machine") < 0) { openDlg("Archivo no válido", "", "<p>El archivo no tiene la columna “Machine”. Usa la exportación de máquinas de Parlevel.</p>"); return; }
-  const ms = rows.map(r => { const g = n => (r[ix(n)] || "").trim(); const asset = g("Asset"); return { id: safeId(asset || ("S" + g("System ID"))), asset, name: g("Machine"), location: g("Location"), type: g("Type"), model: g("Make/Model"), deviceId: g("Device ID"), route: g("Route"), lastCommMs: tsMs(g("Last Communication")), lastServiceMs: tsMs(g("Last Service")) }; }).filter(m => m.name);
+  const ms = rows.map(r => { const g = n => (r[ix(n)] || "").trim(); const asset = g("Asset"), prev = S.machines.find(m => asset && m.asset === asset) || S.machines.find(m => m.id === g("System ID")); return { id: prev ? prev.id : safeId(asset || ("S" + g("System ID"))), asset, name: g("Machine"), location: g("Location"), type: g("Type"), model: g("Make/Model"), deviceId: g("Device ID"), route: g("Route"), lastCommMs: tsMs(g("Last Communication")), lastServiceMs: tsMs(g("Last Service")) }; }).filter(m => m.name);
   openDlg("Actualizar máquinas", file.name, `<p>Se actualizarán <b>${ms.length}</b> máquinas. Las existentes se actualizan con los datos nuevos; el historial de novedades no se toca.</p><div class="act"><button onclick="dlg.close()">Cancelar</button><button class="pri" id="goImp">Actualizar</button></div>`);
   $("goImp").onclick = async () => {
     $("goImp").disabled = true; $("goImp").textContent = 'Actualizando…';
