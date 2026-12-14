@@ -710,10 +710,10 @@ function renderDash() {
       <p class="mut" style="margin:0">${fmtH(downH)} fuera de servicio en ${tot} máquinas · meta 98 %</p></div></div>
     <div class="card hcard"><div class="ring">${donut([{ v: nOk, col: "var(--ok)", l: "Operativas" }, { v: nDeg, col: "var(--warn)", l: "Opera con falla" }, { v: nDown, col: "var(--bad)", l: "Fuera de servicio" }, { v: nPrev, col: "var(--c8)", l: "Mantenimiento preventivo" }], 150)}</div>
       <div><h2>Estado ahora</h2>
-        <div class="lg"><i style="background:var(--ok)"></i>Operativas <b>${nOk}</b></div>
-        <div class="lg"><i style="background:var(--warn)"></i>Opera con falla <b>${nDeg}</b></div>
-        <div class="lg"><i style="background:var(--bad)"></i>Fuera de servicio <b>${nDown}</b></div>
-        <div class="lg"><i style="background:var(--c8)"></i>Mantenimiento preventivo <b>${nPrev}</b></div>
+        <div class="lg" data-st="ok" role="button" tabindex="0" title="Ver estas máquinas" style="cursor:pointer"><i style="background:var(--ok)"></i><span style="text-decoration:underline dotted;text-underline-offset:3px">Operativas</span> <b>${nOk}</b></div>
+        <div class="lg" data-st="deg" role="button" tabindex="0" title="Ver estas máquinas" style="cursor:pointer"><i style="background:var(--warn)"></i><span style="text-decoration:underline dotted;text-underline-offset:3px">Opera con falla</span> <b>${nDeg}</b></div>
+        <div class="lg" data-st="down" role="button" tabindex="0" title="Ver estas máquinas" style="cursor:pointer"><i style="background:var(--bad)"></i><span style="text-decoration:underline dotted;text-underline-offset:3px">Fuera de servicio</span> <b>${nDown}</b></div>
+        <div class="lg" data-st="prev" role="button" tabindex="0" title="Ver estas máquinas" style="cursor:pointer"><i style="background:var(--c8)"></i><span style="text-decoration:underline dotted;text-underline-offset:3px">Mantenimiento preventivo</span> <b>${nPrev}</b></div>
         ${nDown ? `<button class="lnk" id="hDown">Ver fuera de servicio →</button>` : ""}${nPrev ? `<button class="lnk" id="hPrev">Ver mantenimiento preventivo →</button>` : ""}</div></div>
     <div class="qa">
       <button class="tile t1" data-go="#reportar">${ico("plus", 22)}<span>Reportar novedad</span><small>Con foto o video</small></button>
@@ -723,6 +723,7 @@ function renderDash() {
     </div>`;
   $("hero").querySelectorAll("[data-go]").forEach(b => b.onclick = () => location.hash = b.dataset.go);
   $("hDown") && ($("hDown").onclick = () => { $("fState").value = "down"; location.hash = "#maquinas"; });
+  $("hero").querySelectorAll(".lg[data-st]").forEach(x => x.onclick = x.onkeydown = e => { if (e.type === "keydown" && e.key !== "Enter") return; $("fState").value = x.dataset.st; $("fMq").value = ""; $("fType").value = ""; location.hash = "#maquinas"; });
   $("hPrev") && ($("hPrev").onclick = () => { $("fState").value = "prev"; location.hash = "#maquinas"; });
   const K = (ic, l, v, s, cls, go) => `<div class="card k"${go ? ` data-kgo="${go}" role="button" tabindex="0" title="Ver detalle" style="cursor:pointer"` : ""}><span class="ki" style="color:var(${cls || "--acc"});background:color-mix(in srgb,var(${cls || "--acc"}) 13%,transparent)">${ico(ic, 20)}</span><div><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div></div>`;
   $("kpis").innerHTML =
