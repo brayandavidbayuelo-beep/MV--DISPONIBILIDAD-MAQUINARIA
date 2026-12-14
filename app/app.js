@@ -1081,8 +1081,38 @@ $("fileImp").onchange = async e => {
 };
 
 /* ===================== CRM comercial ===================== */
-const C = { leads: [], inst: [], sellers: [], etapas: [], pasos: {}, minTipo: { 'Café': 1500000, 'Snacks': 1700000, 'Bebidas frías': 1800000 }, at: 0, busy: false, f: { q: '', etapa: '', owner: '', open: '1' } };
+const C = { leads: [], inst: [], sellers: [], etapas: [], pasos: {}, minTipo: { 'Café': 1500000, 'Snacks': 1700000, 'Bebidas frías': 1800000 }, at: 0, busy: false, f: { q: '', etapa: '', owner: '', open: '1', ciudad: '' } };
 const TIPOS = ['Café', 'Snacks', 'Bebidas frías'];
+const TCOL = { 'Café': '#8B5A2B', 'Snacks': 'var(--acc)', 'Bebidas frías': 'var(--bad)' };
+const CIUDADES = ['Bogotá', 'Medellín', 'Cali', 'Barranquilla', 'Cartagena', 'Bucaramanga', 'Pereira', 'Ibagué', 'Pasto', 'Leticia', 'Popayán', 'Arauca', 'Cúcuta', 'Montería', 'Santa Marta', 'Villavicencio', 'Neiva', 'Manizales', 'Armenia', 'Tunja', 'Valledupar', 'Riohacha', 'San Andrés'];
+const cityKey = c => String(c || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+const CITY_IX = Object.fromEntries(CIUDADES.map(c => [cityKey(c), c]));
+const leadCity = l => { const k = cityKey(l.ciudad); return !k ? 'Sin ciudad' : CITY_IX[k] || (k === 'bogota d.c.' || k === 'bogota dc' ? 'Bogotá' : k.replace(/(^|\s)\S/g, x => x.toUpperCase())); };
+const qtyBy = (L, t) => L.reduce((a, l) => a + (l.maquinas || []).filter(m => m.tipo === t).reduce((b, m) => b + (+m.cantidad || 0), 0), 0);
+function cityCard(open) {
+  const won = C.leads.filter(l => l.etapa === 'Ganado'), pend = C.inst.filter(x => x.estado !== 'Instalada');
+  const cities = {};
+  const add = c => cities[c] = cities[c] || { open: [], inst: { 'Café': 0, 'Snacks': 0, 'Bebidas frías': 0 } };
+  open.forEach(l => add(leadCity(l)).open.push(l));
+  pend.forEach(x => { const c = leadCity(x); add(c); if (cities[c].inst[x.tipo] != null) cities[c].inst[x.tipo] += +x.cantidad || 0; });
+  const rows = Object.entries(cities).map(([c, o]) => { const p = TIPOS.map(t => qtyBy(o.open, t)), i = TIPOS.map(t => o.inst[t]); return { c, n: o.open.length, p, i, tp: p.reduce((a, b) => a + b, 0), ti: i.reduce((a, b) => a + b, 0), val: o.open.reduce((a, l) => a + (+l.consumoEst || 0), 0) }; })
+    .sort((a, b) => (a.c === 'Sin ciudad') - (b.c === 'Sin ciudad') || (b.ti - a.ti) || (b.tp - a.tp));
+  if (!rows.length) return '';
+  const T = k => rows.reduce((a, r) => a + r[k], 0), TT = (k, j) => rows.reduce((a, r) => a + r[k][j], 0);
+  const maxT = Math.max(1, ...rows.map(r => r.tp));
+  const seg = p => `<div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line);min-width:110px">${p.map((q, j) => q ? `<span title="${q} ${TIPOS[j]}" style="width:${q / maxT * 100}%;background:${TCOL[TIPOS[j]]}"></span>` : '').join('')}</div>`;
+  const z = v => v ? `<b>${v}</b>` : '<span class="mut">0</span>';
+  const sinC = cities['Sin ciudad'];
+  return `<div class="card wide"><h2>Leads y máquinas por ciudad</h2>
+    <p class="note" style="margin:-4px 0 8px">Máquinas en negociación (leads abiertos) y compromiso de instalación (clientes ganados por instalar). <span style="display:inline-flex;gap:12px;margin-left:6px">${TIPOS.map(t => `<span class="lg" style="display:inline-flex;margin:0"><i style="background:${TCOL[t]}"></i>${t}</span>`).join('')}</span></p>
+    ${sinC && sinC.open.length ? `<div class="banner" style="margin-bottom:8px">${sinC.open.length} lead(s) sin ciudad. Edítalos y escribe la ciudad para que se cuenten donde corresponde.</div>` : ''}
+    <div class="tw"><table><thead>
+      <tr><th rowspan="2">Ciudad</th><th rowspan="2" class="num">Leads abiertos</th><th colspan="4" style="text-align:center;border-bottom:1px solid var(--line)">Máquinas en negociación</th><th colspan="4" style="text-align:center;border-bottom:1px solid var(--line)">Compromiso por instalar</th><th rowspan="2" class="num">Venta est./mes</th></tr>
+      <tr>${TIPOS.map(t => `<th class="num">${t === 'Bebidas frías' ? 'Bebidas' : t}</th>`).join('')}<th>Total</th>${TIPOS.map(t => `<th class="num">${t === 'Bebidas frías' ? 'Bebidas' : t}</th>`).join('')}<th class="num">Total</th></tr></thead>
+    <tbody>${rows.map(r => `<tr data-city="${esc(r.c)}" style="cursor:pointer" title="Ver leads de ${esc(r.c)}"><td><b>${esc(r.c)}</b></td><td class="num">${r.n}</td>${r.p.map(z).map(x => `<td class="num">${x}</td>`).join('')}<td><div style="display:flex;align-items:center;gap:6px">${seg(r.p)}<b>${r.tp}</b></div></td>${r.i.map(z).map(x => `<td class="num">${x}</td>`).join('')}<td class="num" style="color:${r.ti ? 'var(--bad)' : ''}">${z(r.ti)}</td><td class="num">${cop(r.val)}</td></tr>`).join('')}
+      <tr style="border-top:2px solid var(--line)"><td><b>Total</b></td><td class="num"><b>${T('n')}</b></td>${TIPOS.map((t, j) => `<td class="num"><b>${TT('p', j)}</b></td>`).join('')}<td><b>${T('tp')}</b></td>${TIPOS.map((t, j) => `<td class="num"><b>${TT('i', j)}</b></td>`).join('')}<td class="num"><b>${T('ti')}</b></td><td class="num"><b>${cop(T('val'))}</b></td></tr>
+    </tbody></table></div></div>`;
+}
 const GESTIONES = ['Llamada', 'WhatsApp', 'Correo', 'Visita', 'Reunión', 'Propuesta', 'Otro'];
 const CLOSED = e => e === 'Ganado' || e === 'Perdido';
 const cop = n => n ? '$' + Math.round(+n).toLocaleString('es-CO') : '—';
@@ -1152,7 +1182,7 @@ function crmShell() {
 }
 function crmFiltered() {
   const f = C.f;
-  return C.leads.filter(l => (!f.etapa || l.etapa === f.etapa) && (!f.owner || l.owner === f.owner)
+  return C.leads.filter(l => (!f.ciudad || leadCity(l) === f.ciudad) && (!f.etapa || l.etapa === f.etapa) && (!f.owner || l.owner === f.owner)
     && (f.open === '1' ? !CLOSED(l.etapa) : f.open === 'won' ? l.etapa === 'Ganado' : f.open === 'lost' ? l.etapa === 'Perdido' : true)
     && (!f.q || [l.empresa, l.contacto, l.ciudad, l.nit, l.owner].join(' ').toLowerCase().includes(f.q)));
 }
@@ -1182,15 +1212,17 @@ function renderCrm(fromData) {
       ${K('clock', 'Acciones para hoy o vencidas', due, 'según la próxima acción', due ? '--bad' : '--ok', 'due')}
       ${K('alert', 'Sin gestión', stale, 'sin próxima acción o +7 días sin movimiento', stale ? '--warn' : '--ok', 'stale')}
       ${K('check', 'Ganados este mes', wonM.length, `${cop(wonM.reduce((a, l) => a + (+l.consumoEst || 0), 0))} / mes`, '--ok', 'won')}
+      ${K('machine', 'Máquinas por instalar', C.inst.filter(x => x.estado !== 'Instalada').reduce((a, x) => a + (+x.cantidad || 0), 0), TIPOS.map(t => C.inst.filter(x => x.estado !== 'Instalada' && x.tipo === t).reduce((a, x) => a + (+x.cantidad || 0), 0) + ' ' + (t === 'Bebidas frías' ? 'bebidas' : t.toLowerCase())).join(' · '), '--bad', 'won')}
       ${K('down', 'Tasa de conversión', won + lost ? Math.round(won / (won + lost) * 100) + ' %' : '—', `${won} ganados · ${lost} perdidos`, '--c8', '')}
     </div>
     <div class="grid two">
       <div class="card"><h2>Embudo comercial</h2><p class="note" style="margin:-4px 0 8px">Leads abiertos por etapa y venta estimada mensual</p><div id="cFun"></div></div>
       <div class="card"><h2>${role() === 'admin' && !C.f.owner ? 'Leads abiertos por asesor' : 'Próximas acciones'}</h2><div id="cSide"></div></div>
     </div>
+    ${cityCard(open)}
     ${role() === 'admin' && Object.keys(byLeadInst).length ? `<div class="card wide"><h2>Instalaciones por hacer</h2><p class="note" style="margin:-4px 0 8px">Clientes ganados que Operaciones debe instalar</p>
       <div class="tw"><table><thead><tr><th>Empresa</th><th>Máquinas</th><th>Dirección</th><th>Contacto</th><th>Ganado</th><th></th></tr></thead><tbody>${Object.keys(byLeadInst).map(id => { const l = C.leads.find(x => x.id === id) || {}; const it = byLeadInst[id]; return `<tr><td class="wrap"><a href="#" data-l="${esc(id)}">${esc(it[0].empresa)}</a></td><td>${esc(it.map(x => x.cantidad + ' ' + x.tipo).join(', '))}</td><td class="wrap">${esc([it[0].direccion, it[0].ciudad].filter(Boolean).join(', ') || '—')}</td><td>${esc([it[0].contacto, it[0].telefono].filter(Boolean).join(' · ') || '—')}</td><td>${dayOf(l.wonMs)}</td><td><button data-inst="${esc(id)}">Marcar instalada</button></td></tr>`; }).join('')}</tbody></table></div></div>` : ''}
-    <div class="card wide"><h2>Leads <span class="mut" style="font-weight:400">(${F.length})</span></h2>
+    <div class="card wide"><h2>Leads <span class="mut" style="font-weight:400">(${F.length})</span>${C.f.ciudad ? ` <button data-clrcity style="font-size:12px;margin-left:8px">${esc(C.f.ciudad)} ✕</button>` : ''}</h2>
       <div class="tw"><table><thead><tr><th>Empresa</th><th>Ciudad</th><th>Asesor</th><th>Etapa</th><th>Avance</th><th>Máquinas</th><th class="num">Venta est./mes</th><th>Prefactibilidad</th><th>Próxima acción</th><th>Última gestión</th></tr></thead>
       <tbody>${F.length ? F.map(l => { const n = nextState(l); return `<tr data-l="${esc(l.id)}" style="cursor:pointer"><td class="wrap"><b>${esc(l.empresa)}</b><div class="mut" style="font-size:12px">${esc(l.contacto || '')}</div></td><td>${esc(l.ciudad || '—')}</td><td>${esc(l.owner || '—')}</td><td>${etPill(l.etapa)}${!CLOSED(l.etapa) && daysIn(l) != null ? `<div class="mut" style="font-size:11px">${daysIn(l)} días en la etapa</div>` : ''}</td><td>${avBar(l)}</td><td>${esc(maqTxt(l))}</td><td class="num">${cop(l.consumoEst)}</td><td>${pfPill(l.prefact)}</td><td style="color:${n.cls};font-weight:600">${esc(n.txt)}<div class="mut" style="font-size:12px;font-weight:400">${esc(CLOSED(l.etapa) ? '' : l.proxAccion || '')}</div></td><td>${dayOf(l.updatedMs || l.createdMs)}</td></tr>`; }).join('') : `<tr><td colspan="10" class="empty">${C.leads.length ? 'No hay leads con estos filtros.' : 'Aún no hay leads. Crea el primero con “Nuevo lead”.'}</td></tr>`}</tbody></table></div></div>`;
   const stages = C.etapas.filter(e => !CLOSED(e));
@@ -1205,6 +1237,8 @@ function renderCrm(fromData) {
   } else {
     $('cSide').innerHTML = acts.length ? `<div class="tl">${acts.map(l => { const n = nextState(l); return `<div class="it op" data-l="${esc(l.id)}" style="cursor:pointer"><div><b>${esc(l.empresa)}</b> ${etPill(l.etapa)}</div><div style="color:${n.cls};font-weight:600;font-size:13px">${esc(n.txt)}</div><div class="mut" style="font-size:12px">${esc(l.proxAccion || 'Define la próxima acción')}</div></div>`; }).join('')}</div>` : '<div class="empty">No tienes acciones pendientes en los próximos 3 días.</div>';
   }
+  $('crmBody').querySelectorAll('[data-city]').forEach(x => x.onclick = () => { C.f.ciudad = C.f.ciudad === x.dataset.city ? '' : x.dataset.city; renderCrm(true); document.querySelector('#crmBody .card.wide:last-child')?.scrollIntoView({ behavior: 'smooth' }); });
+  $('crmBody').querySelectorAll('[data-clrcity]').forEach(x => x.onclick = () => { C.f.ciudad = ''; renderCrm(true); });
   $('crmBody').querySelectorAll('[data-l]').forEach(x => x.onclick = e => { e.preventDefault(); openLead(x.dataset.l); });
   $('crmBody').querySelectorAll('[data-cgo]').forEach(x => x.onclick = () => {
     const g = x.dataset.cgo; C.f.etapa = ''; $('cEt').value = '';
@@ -1231,7 +1265,7 @@ function openLead(id) {
       <label>Cargo<input name="cargo" maxlength="120" value="${esc(d.cargo || '')}"></label>
       <label>Teléfono<input name="telefono" maxlength="40" value="${esc(d.telefono || '')}"></label>
       <label>Correo<input name="correo" type="email" maxlength="120" value="${esc(d.correo || '')}"></label>
-      <label>Ciudad<input name="ciudad" maxlength="80" value="${esc(d.ciudad || '')}"></label>
+      <label>Ciudad<input name="ciudad" list="ciuL" maxlength="80" value="${esc(d.ciudad || '')}"></label>
       <label>Dirección<input name="direccion" maxlength="200" value="${esc(d.direccion || '')}"></label>
       <label>Origen<input name="origen" list="oriL" maxlength="80" value="${esc(d.origen || '')}" placeholder="Referido, licitación, visita…"></label>
       ${role() === 'admin' ? `<label>Asesor<select name="owner">${sellers.map(s => `<option ${s === d.owner ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>` : ''}
@@ -1248,6 +1282,7 @@ function openLead(id) {
       <label>Fecha próxima acción<input name="proxMs" type="date" value="${toInputDate(d.proxMs)}"></label>
       <label>Cierre estimado<input name="cierreEstMs" type="date" value="${toInputDate(d.cierreEstMs)}"></label>
       ${l ? '' : '<label class="full">Nota inicial<textarea name="nota" rows="2" maxlength="1000" placeholder="Cómo llegó el lead, qué necesita…"></textarea></label>'}
+      <datalist id="ciuL">${[...new Set([...CIUDADES, ...C.leads.map(leadCity).filter(c => c !== 'Sin ciudad')])].sort().map(c => `<option>${esc(c)}</option>`).join('')}</datalist>
       <datalist id="segL"><option>Empresa / oficinas</option><option>Hospital / clínica</option><option>Aeropuerto</option><option>Universidad / colegio</option><option>Entidad pública</option><option>Industria / planta</option><option>Conjunto residencial</option><option>Transporte / metro</option></datalist>
       <datalist id="oriL"><option>Referido</option><option>Licitación</option><option>Visita en frío</option><option>Llamada entrante</option><option>Página web</option><option>Aliado (Postobón)</option><option>Cliente actual</option></datalist>
       <div class="full act"><button type="button" onclick="dlg.close()">Cancelar</button><button class="pri" type="submit">${l ? 'Guardar cambios' : 'Crear lead'}</button></div>
