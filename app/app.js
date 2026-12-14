@@ -194,18 +194,19 @@ function logout(msg) {
 $('bOut').onclick = () => { if (confirm('¿Cerrar sesión en este dispositivo?')) logout(); };
 
 /* ===================== Navegación ===================== */
+const CRMV = [['crm', 'Tablero', 'grid'], ['leads', 'Leads', 'brief']];
+const modOf = v => (v === 'crm' || v === 'leads') ? 'crm' : 'tec';
+const MODS = { tec: { n: 'Técnico', s: 'Módulo Técnico', i: 'wrench', home: 'tablero' }, crm: { n: 'Comercial · CRM', s: 'Módulo Comercial · CRM', i: 'brief', home: 'crm' } };
 function views() {
-  if (isCom()) return [['comercial', 'Comercial', 'brief']];
+  if (isCom()) return CRMV;
   if (isOp()) return [['servicios', 'Mis servicios', 'wrench'], ['reportar', 'Reportar', 'camera', 1], ['mis', 'Mis reportes', 'list']];
   if (isTech()) return [['servicios', 'Mis servicios', 'wrench'], ['reportar', 'Reportar', 'camera', 1], ['maquinas', 'Máquinas', 'machine']];
   const v = [['tablero', 'Tablero', 'grid'], ['priorizar', 'Priorizar', 'flag'], ['reportar', 'Reportar', 'camera', 1], ['novedades', 'Novedades', 'list'], ['maquinas', 'Máquinas', 'machine']];
-  if (role() === 'admin') v.push(['comercial', 'Comercial', 'brief']);
-  return v;
+  return role() === 'admin' ? v.concat(CRMV) : v;
 }
 function buildNav() {
   const V = views();
-  $('navTop').innerHTML = V.filter(v => !(isMgr() && v[0] === 'reportar')).map(([v, l, i]) => `<a href="#${v}" data-v="${v}">${ico(i, 16)}${l}${v === 'priorizar' ? ' <span class="pill p-b nPri" hidden></span>' : ''}</a>`).join('');
-  $('navBot').innerHTML = V.map(([v, l, i, main]) => `<a href="#${v}" data-v="${v}" class="${main ? 'main' : ''}">${ico(i, main ? 24 : 20)}<span>${l}</span>${v === 'priorizar' ? '<span class="pill p-b nPri" hidden></span>' : ''}</a>`).join('');
+  navRender();
   $('uName').textContent = S.user.name; $('uRole').textContent = ROLE[S.user.role] || '';
   $('bOut').innerHTML = ico('out', 18);
   $('bNew').innerHTML = ico('plus', 16) + ' Reportar novedad';
@@ -213,8 +214,53 @@ function buildNav() {
   $('bImp').hidden = role() !== 'admin';
   updateBell();
 }
+function navRender() {
+  const cur = curView(), mod = modOf(cur), V = views().filter(v => modOf(v[0]) === mod);
+  const mods = [...new Set(views().map(v => modOf(v[0])))];
+  if (!$('modsCss')) document.head.insertAdjacentHTML('beforeend', `<style id="modsCss">
+    nav.top{flex-wrap:nowrap}nav.top a{padding:7px 10px;white-space:nowrap}.brand h1{white-space:nowrap}
+    .brand h1 small{display:block}
+    #rail{position:fixed;left:0;top:0;bottom:0;width:92px;z-index:30;background:var(--card);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:stretch;padding:14px 8px;gap:6px;box-shadow:2px 0 10px rgba(0,0,0,.03)}
+    #rail .rt{font-size:10px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);text-align:center;padding:4px 0 8px;border-bottom:1px solid var(--line);margin-bottom:4px}
+    #rail a{display:flex;flex-direction:column;align-items:center;gap:5px;padding:12px 4px;border-radius:12px;color:var(--mut);text-decoration:none;font-weight:650;font-size:12px;text-align:center;position:relative}
+    #rail a:hover{background:var(--acc2)}
+    #rail a.on{background:var(--acc2);color:var(--acc)}
+    #rail a.on:before{content:"";position:absolute;left:-8px;top:10px;bottom:10px;width:4px;border-radius:0 4px 4px 0;background:var(--acc)}
+    #rail .rl{font-weight:650}#rail .rl i{display:block;font-style:normal}
+    #rail .ri{display:inline-flex;padding:8px;border-radius:10px;background:color-mix(in srgb,currentColor 10%,transparent)}
+    body.has-rail{padding-left:92px}
+    @media (max-width:860px){
+      body.has-rail{padding-left:0}
+      #rail{top:auto;right:auto;bottom:auto;position:static;width:auto;flex-direction:row;padding:6px 16px 8px;border-right:0;box-shadow:none;background:transparent}
+      #rail .rt{display:none}
+      #rail a{flex:1;flex-direction:row;justify-content:center;padding:8px;border:1px solid var(--line);background:var(--card)}
+      #rail a.on:before{display:none}
+      #rail .ri{padding:0;background:none}#rail .rl i{display:inline}
+      .hw{flex-wrap:nowrap}.brand{flex:1 1 0;min-width:0}.brand h1{overflow:hidden;text-overflow:ellipsis;font-size:14px}.hact{margin-left:auto;flex:0 0 auto}
+    }
+  </style>`);
+  const h1 = document.querySelector('.brand h1');
+  if (h1) h1.innerHTML = `Gestión Mundo Vending<small>${MODS[mod].s}</small>`;
+  document.title = 'Gestión Mundo Vending · ' + MODS[mod].n;
+  let box = $('rail');
+  if (mods.length > 1) {
+    if (!box) {
+      box = document.createElement('aside'); box.id = 'rail'; box.setAttribute('aria-label', 'Módulos');
+      if (matchMedia('(max-width:860px)').matches) document.querySelector('header').insertAdjacentElement('beforeend', box); else document.body.prepend(box);
+      document.body.classList.add('has-rail');
+    }
+    box.innerHTML = `<div class="rt">Módulos</div>` + mods.map(m => `<a href="#${MODS[m].home}" class="${m === mod ? 'on' : ''}" title="Módulo ${MODS[m].n}"><span class="ri">${ico(MODS[m].i, 22)}</span><b class="rl">${m === 'tec' ? 'Técnico' : 'Comercial <i>CRM</i>'}</b></a>`).join('');
+  } else if (box) { box.remove(); document.body.classList.remove('has-rail'); }
+  const sig = mod + '|' + V.length;
+  if ($('navTop').dataset.sig === sig) return;
+  $('navTop').dataset.sig = sig;
+  $('navTop').innerHTML = V.filter(v => !(isMgr() && v[0] === 'reportar')).map(([v, l, i]) => `<a href="#${v}" data-v="${v}">${ico(i, 16)}${l}${v === 'priorizar' ? ' <span class="pill p-b nPri" hidden></span>' : ''}</a>`).join('');
+  $('navBot').innerHTML = V.map(([v, l, i, main]) => `<a href="#${v}" data-v="${v}" class="${main ? 'main' : ''}">${ico(i, main ? 24 : 20)}<span>${l}</span>${v === 'priorizar' ? '<span class="pill p-b nPri" hidden></span>' : ''}</a>`).join('');
+  document.querySelectorAll('.nPri').forEach(x => { const np = S.inc.filter(i => i.status !== 'Cerrada' && !i.assignedTo).length; x.hidden = !np || !isMgr(); x.textContent = np; });
+}
 function curView() {
-  const h = (location.hash || '').slice(1), V = views().map(v => v[0]);
+  let h = (location.hash || '').slice(1); if (h === 'comercial') h = 'crm';
+  const V = views().map(v => v[0]);
   return V.includes(h) ? h : V[0];
 }
 window.addEventListener('hashchange', () => {
@@ -635,13 +681,15 @@ function render() {
   const v = curView();
   if (v !== S.lastView && v === 'reportar' && $('v-reportar').dataset.ok) { $('v-reportar').dataset.ok = ''; $('v-reportar').innerHTML = ''; }
   S.lastView = v;
+  navRender();
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
-  ['tablero', 'priorizar', 'novedades', 'maquinas', 'reportar', 'mis', 'servicios', 'comercial'].forEach(x => $('v-' + x) && ($('v-' + x).hidden = x !== v));
+  const sec = modOf(v) === 'crm' ? 'comercial' : v;
+  ['tablero', 'priorizar', 'novedades', 'maquinas', 'reportar', 'mis', 'servicios', 'comercial'].forEach(x => $('v-' + x) && ($('v-' + x).hidden = x !== sec));
   $('filters').hidden = !['tablero', 'priorizar', 'novedades', 'maquinas'].includes(v);
   const np = S.inc.filter(i => i.status !== 'Cerrada' && !i.assignedTo).length;
   document.querySelectorAll('.nPri').forEach(x => { x.hidden = !np || !isMgr(); x.textContent = np; });
   if (v === 'reportar') { setMsg(''); renderReport(); return; }
-  if (v === 'comercial') { setMsg(''); renderCrm(); return; }
+  if (sec === 'comercial') { setMsg(''); renderCrm(); return; }
   if (!S.loaded) { setMsg('<div class="empty">Cargando información…</div>'); return; }
   setMsg(!S.machines.length ? `<div class="banner">Aún no hay máquinas cargadas. ${role() === 'admin' ? 'Usa “Actualizar máquinas (CSV Parlevel)” en la pestaña Máquinas.' : 'Pide al administrador que cargue el listado de máquinas.'}</div>` : '');
   if (v === 'tablero') renderDash(); else if (v === 'priorizar') renderPri(); else if (v === 'novedades') renderInc();
@@ -1081,7 +1129,7 @@ $("fileImp").onchange = async e => {
 };
 
 /* ===================== CRM comercial ===================== */
-const C = { leads: [], inst: [], sellers: [], etapas: [], pasos: {}, minTipo: { 'Café': 1500000, 'Snacks': 1700000, 'Bebidas frías': 1800000 }, at: 0, busy: false, f: { q: '', etapa: '', owner: '', open: '1', ciudad: '' } };
+const C = { leads: [], inst: [], sellers: [], etapas: [], pasos: {}, minTipo: { 'Café': 1500000, 'Snacks': 1700000, 'Bebidas frías': 1800000 }, at: 0, busy: false, f: { q: '', etapa: '', owner: '', open: '1', ciudad: '', flag: '' } };
 const TIPOS = ['Café', 'Snacks', 'Bebidas frías'];
 const TCOL = { 'Café': '#8B5A2B', 'Snacks': 'var(--acc)', 'Bebidas frías': 'var(--bad)' };
 const CIUDADES = ['Bogotá', 'Medellín', 'Cali', 'Barranquilla', 'Cartagena', 'Bucaramanga', 'Pereira', 'Ibagué', 'Pasto', 'Leticia', 'Popayán', 'Arauca', 'Cúcuta', 'Montería', 'Santa Marta', 'Villavicencio', 'Neiva', 'Manizales', 'Armenia', 'Tunja', 'Valledupar', 'Riohacha', 'San Andrés'];
@@ -1166,7 +1214,7 @@ function crmShell() {
   if (sec.dataset.ok) return;
   sec.dataset.ok = '1';
   sec.innerHTML = `
-    <div class="bar">
+    <div class="bar" id="cBar">
       <input id="cQ" placeholder="Buscar empresa, contacto o ciudad" style="flex:1;min-width:180px">
       <select id="cEt"><option value="">Todas las etapas</option></select>
       <select id="cOw" ${role() === 'admin' ? '' : 'hidden'}><option value="">Todos los asesores</option></select>
@@ -1174,15 +1222,17 @@ function crmShell() {
       <button class="pri" id="cNew">${ico('plus', 16)} Nuevo lead</button>
     </div>
     <div id="crmBody"><div class="empty">Cargando información comercial…</div></div>`;
-  $('cQ').oninput = e => { C.f.q = e.target.value.trim().toLowerCase(); renderCrm(true); };
-  $('cEt').onchange = e => { C.f.etapa = e.target.value; if (e.target.value) { C.f.open = ''; $('cOpen').value = ''; } renderCrm(true); };
+  const clr = () => { C.f.flag = ''; };
+  $('cQ').oninput = e => { clr(); C.f.q = e.target.value.trim().toLowerCase(); renderCrm(true); };
+  $('cEt').onchange = e => { clr(); C.f.etapa = e.target.value; if (e.target.value) { C.f.open = ''; $('cOpen').value = ''; } renderCrm(true); };
   $('cOw').onchange = e => { C.f.owner = e.target.value; renderCrm(true); };
-  $('cOpen').onchange = e => { C.f.open = e.target.value; renderCrm(true); };
+  $('cOpen').onchange = e => { clr(); C.f.open = e.target.value; renderCrm(true); };
   $('cNew').onclick = () => openLead(null);
 }
 function crmFiltered() {
   const f = C.f;
-  return C.leads.filter(l => (!f.ciudad || leadCity(l) === f.ciudad) && (!f.etapa || l.etapa === f.etapa) && (!f.owner || l.owner === f.owner)
+  const t0 = startToday(), isDue = l => l.proxMs && l.proxMs < t0 + 864e5, isStale = l => !l.proxMs || Date.now() - (l.updatedMs || l.createdMs) > 7 * 864e5;
+  return C.leads.filter(l => (f.flag !== 'due' || (!CLOSED(l.etapa) && isDue(l))) && (f.flag !== 'stale' || (!CLOSED(l.etapa) && isStale(l))) && (!f.ciudad || leadCity(l) === f.ciudad) && (!f.etapa || l.etapa === f.etapa) && (!f.owner || l.owner === f.owner)
     && (f.open === '1' ? !CLOSED(l.etapa) : f.open === 'won' ? l.etapa === 'Ganado' : f.open === 'lost' ? l.etapa === 'Perdido' : true)
     && (!f.q || [l.empresa, l.contacto, l.ciudad, l.nit, l.owner].join(' ').toLowerCase().includes(f.q)));
 }
@@ -1193,6 +1243,10 @@ function renderCrm(fromData) {
   const keep = (sel, vals, first) => { const v = $(sel).value; $(sel).innerHTML = `<option value="">${first}</option>` + vals.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join(''); };
   keep('cEt', C.etapas, 'Todas las etapas');
   keep('cOw', [...new Set([...C.sellers, ...C.leads.map(l => l.owner).filter(Boolean)])].sort(), 'Todos los asesores');
+  $('cEt').value = C.f.etapa; $('cOw').value = C.f.owner; $('cOpen').value = C.f.open;
+  const mode = curView() === 'leads' ? 'leads' : 'crm';
+  $('cBar').hidden = mode !== 'leads';
+  const goLeads = () => { if (curView() !== 'leads') location.hash = '#leads'; else renderCrm(true); };
   const L = C.f.owner ? C.leads.filter(l => l.owner === C.f.owner) : C.leads;
   const open = L.filter(l => !CLOSED(l.etapa)), t0 = startToday();
   const pipe = open.reduce((a, l) => a + (+l.consumoEst || 0), 0);
@@ -1206,7 +1260,7 @@ function renderCrm(fromData) {
   const byLeadInst = {}; pendInst.forEach(x => (byLeadInst[x.leadId] = byLeadInst[x.leadId] || []).push(x));
   const F = crmFiltered().sort((a, b) => (a.proxMs || 9e15) - (b.proxMs || 9e15));
   const acts = open.slice().sort((a, b) => (a.proxMs || 0) - (b.proxMs || 0)).filter(l => !l.proxMs || l.proxMs < t0 + 3 * 864e5).slice(0, 12);
-  $('crmBody').innerHTML = `
+  const DASH = `
     <div class="grid kpis">
       ${K('brief', 'Leads abiertos', open.length, `${cop(pipe)} / mes en venta estimada`, '--acc', 'open')}
       ${K('clock', 'Acciones para hoy o vencidas', due, 'según la próxima acción', due ? '--bad' : '--ok', 'due')}
@@ -1222,29 +1276,33 @@ function renderCrm(fromData) {
     ${cityCard(open)}
     ${role() === 'admin' && Object.keys(byLeadInst).length ? `<div class="card wide"><h2>Instalaciones por hacer</h2><p class="note" style="margin:-4px 0 8px">Clientes ganados que Operaciones debe instalar</p>
       <div class="tw"><table><thead><tr><th>Empresa</th><th>Máquinas</th><th>Dirección</th><th>Contacto</th><th>Ganado</th><th></th></tr></thead><tbody>${Object.keys(byLeadInst).map(id => { const l = C.leads.find(x => x.id === id) || {}; const it = byLeadInst[id]; return `<tr><td class="wrap"><a href="#" data-l="${esc(id)}">${esc(it[0].empresa)}</a></td><td>${esc(it.map(x => x.cantidad + ' ' + x.tipo).join(', '))}</td><td class="wrap">${esc([it[0].direccion, it[0].ciudad].filter(Boolean).join(', ') || '—')}</td><td>${esc([it[0].contacto, it[0].telefono].filter(Boolean).join(' · ') || '—')}</td><td>${dayOf(l.wonMs)}</td><td><button data-inst="${esc(id)}">Marcar instalada</button></td></tr>`; }).join('')}</tbody></table></div></div>` : ''}
-    <div class="card wide"><h2>Leads <span class="mut" style="font-weight:400">(${F.length})</span>${C.f.ciudad ? ` <button data-clrcity style="font-size:12px;margin-left:8px">${esc(C.f.ciudad)} ✕</button>` : ''}</h2>
+`;
+  const LEADS = `    ${(() => { const ch = []; const fl = { due: 'Acciones para hoy o vencidas', stale: 'Sin gestión' }; if (C.f.flag) ch.push(['flag', fl[C.f.flag]]); if (C.f.ciudad) ch.push(['ciudad', C.f.ciudad]); if (C.f.etapa) ch.push(['etapa', C.f.etapa]); if (C.f.owner) ch.push(['owner', C.f.owner]); return ch.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px">${ch.map(([k, t]) => `<button data-clr="${k}" style="font-size:12px">${esc(t)} ✕</button>`).join('')}</div>` : ''; })()}
+    <div class="card wide"><h2>Leads <span class="mut" style="font-weight:400">(${F.length})</span></h2>
       <div class="tw"><table><thead><tr><th>Empresa</th><th>Ciudad</th><th>Asesor</th><th>Etapa</th><th>Avance</th><th>Máquinas</th><th class="num">Venta est./mes</th><th>Prefactibilidad</th><th>Próxima acción</th><th>Última gestión</th></tr></thead>
-      <tbody>${F.length ? F.map(l => { const n = nextState(l); return `<tr data-l="${esc(l.id)}" style="cursor:pointer"><td class="wrap"><b>${esc(l.empresa)}</b><div class="mut" style="font-size:12px">${esc(l.contacto || '')}</div></td><td>${esc(l.ciudad || '—')}</td><td>${esc(l.owner || '—')}</td><td>${etPill(l.etapa)}${!CLOSED(l.etapa) && daysIn(l) != null ? `<div class="mut" style="font-size:11px">${daysIn(l)} días en la etapa</div>` : ''}</td><td>${avBar(l)}</td><td>${esc(maqTxt(l))}</td><td class="num">${cop(l.consumoEst)}</td><td>${pfPill(l.prefact)}</td><td style="color:${n.cls};font-weight:600">${esc(n.txt)}<div class="mut" style="font-size:12px;font-weight:400">${esc(CLOSED(l.etapa) ? '' : l.proxAccion || '')}</div></td><td>${dayOf(l.updatedMs || l.createdMs)}</td></tr>`; }).join('') : `<tr><td colspan="10" class="empty">${C.leads.length ? 'No hay leads con estos filtros.' : 'Aún no hay leads. Crea el primero con “Nuevo lead”.'}</td></tr>`}</tbody></table></div></div>`;
+      <tbody>${F.length ? F.map(l => { const n = nextState(l); return `<tr data-l="${esc(l.id)}" style="cursor:pointer"><td class="wrap"><b>${esc(l.empresa)}</b><div class="mut" style="font-size:12px">${esc(l.contacto || '')}</div></td><td>${esc(l.ciudad ? leadCity(l) : '—')}</td><td>${esc(l.owner || '—')}</td><td>${etPill(l.etapa)}${!CLOSED(l.etapa) && daysIn(l) != null ? `<div class="mut" style="font-size:11px">${daysIn(l)} días en la etapa</div>` : ''}</td><td>${avBar(l)}</td><td>${esc(maqTxt(l))}</td><td class="num">${cop(l.consumoEst)}</td><td>${pfPill(l.prefact)}</td><td style="color:${n.cls};font-weight:600">${esc(n.txt)}<div class="mut" style="font-size:12px;font-weight:400">${esc(CLOSED(l.etapa) ? '' : l.proxAccion || '')}</div></td><td>${dayOf(l.updatedMs || l.createdMs)}</td></tr>`; }).join('') : `<tr><td colspan="10" class="empty">${C.leads.length ? 'No hay leads con estos filtros.' : 'Aún no hay leads. Crea el primero con “Nuevo lead”.'}</td></tr>`}</tbody></table></div></div>`;
+  $('crmBody').innerHTML = mode === 'leads' ? LEADS : DASH;
+  if (mode === 'crm') {
   const stages = C.etapas.filter(e => !CLOSED(e));
-  const fun = stages.map(e => { const x = open.filter(l => l.etapa === e); return { l: e, v: x.length, val: x.reduce((a, l) => a + (+l.consumoEst || 0), 0), fn: () => { C.f.etapa = e; C.f.open = ''; $('cEt').value = e; $('cOpen').value = ''; renderCrm(true); } }; });
+  const fun = stages.map(e => { const x = open.filter(l => l.etapa === e); return { l: e, v: x.length, val: x.reduce((a, l) => a + (+l.consumoEst || 0), 0), fn: () => { C.f = Object.assign(C.f, { etapa: e, open: '', flag: '', ciudad: '' }); goLeads(); } }; });
   bars($('cFun'), fun.some(x => x.v) ? fun : [], Math.max(1, ...fun.map(x => x.v)), r => `${r.v} · ${cop(r.val)}`, () => 'var(--acc)');
   if (!fun.some(x => x.v)) $('cFun').innerHTML = '<div class="empty">Sin leads abiertos.</div>';
   if (role() === 'admin' && !C.f.owner) {
     const ow = {}; open.forEach(l => { const k = l.owner || '—'; (ow[k] = ow[k] || { v: 0, val: 0 }).v++; ow[k].val += +l.consumoEst || 0; });
-    const rr = Object.entries(ow).map(([l, o]) => ({ l, v: o.v, val: o.val, fn: () => { C.f.owner = l; $('cOw').value = l; renderCrm(true); } })).sort((a, b) => b.v - a.v);
+    const rr = Object.entries(ow).map(([l, o]) => ({ l, v: o.v, val: o.val, fn: () => { C.f = Object.assign(C.f, { owner: l, open: '1', etapa: '', flag: '' }); goLeads(); } })).sort((a, b) => b.v - a.v);
     bars($('cSide'), rr, rr[0]?.v || 1, r => `${r.v} · ${cop(r.val)}`, () => 'var(--c2)');
     if (!rr.length) $('cSide').innerHTML = '<div class="empty">Sin leads abiertos.</div>';
   } else {
     $('cSide').innerHTML = acts.length ? `<div class="tl">${acts.map(l => { const n = nextState(l); return `<div class="it op" data-l="${esc(l.id)}" style="cursor:pointer"><div><b>${esc(l.empresa)}</b> ${etPill(l.etapa)}</div><div style="color:${n.cls};font-weight:600;font-size:13px">${esc(n.txt)}</div><div class="mut" style="font-size:12px">${esc(l.proxAccion || 'Define la próxima acción')}</div></div>`; }).join('')}</div>` : '<div class="empty">No tienes acciones pendientes en los próximos 3 días.</div>';
   }
-  $('crmBody').querySelectorAll('[data-city]').forEach(x => x.onclick = () => { C.f.ciudad = C.f.ciudad === x.dataset.city ? '' : x.dataset.city; renderCrm(true); document.querySelector('#crmBody .card.wide:last-child')?.scrollIntoView({ behavior: 'smooth' }); });
-  $('crmBody').querySelectorAll('[data-clrcity]').forEach(x => x.onclick = () => { C.f.ciudad = ''; renderCrm(true); });
+  }
+  $('crmBody').querySelectorAll('[data-city]').forEach(x => x.onclick = () => { C.f = Object.assign(C.f, { ciudad: x.dataset.city, open: '1', etapa: '', flag: '' }); goLeads(); });
+  $('crmBody').querySelectorAll('[data-clr]').forEach(x => x.onclick = () => { C.f[x.dataset.clr] = ''; renderCrm(true); });
   $('crmBody').querySelectorAll('[data-l]').forEach(x => x.onclick = e => { e.preventDefault(); openLead(x.dataset.l); });
   $('crmBody').querySelectorAll('[data-cgo]').forEach(x => x.onclick = () => {
-    const g = x.dataset.cgo; C.f.etapa = ''; $('cEt').value = '';
-    if (g === 'won') { C.f.open = 'won'; } else { C.f.open = '1'; }
-    $('cOpen').value = C.f.open; renderCrm(true);
-    if (g === 'due' || g === 'stale') { const ids = new Set(open.filter(l => g === 'due' ? (l.proxMs && l.proxMs < t0 + 864e5) : (!l.proxMs || Date.now() - (l.updatedMs || l.createdMs) > 7 * 864e5)).map(l => l.id)); $('crmBody').querySelectorAll('tbody tr[data-l]').forEach(tr => tr.hidden = !ids.has(tr.dataset.l)); }
+    const g = x.dataset.cgo;
+    C.f = Object.assign(C.f, { etapa: '', ciudad: '', q: '', open: g === 'won' ? 'won' : '1', flag: g === 'due' || g === 'stale' ? g : '' }); $('cQ').value = '';
+    goLeads();
   });
   $('crmBody').querySelectorAll('[data-inst]').forEach(b => b.onclick = async () => {
     if (!confirm('¿Confirmas que Operaciones ya instaló las máquinas de este cliente?')) return;
@@ -1386,3 +1444,6 @@ function start() {
   pollT = setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
 }
 if (S.token && S.user) start(); else showLogin();
+
+// Nombre general de la plataforma (técnico + comercial)
+(() => { const h = document.querySelector('#login h1'); if (h) h.textContent = 'Gestión Mundo Vending'; document.title = 'Gestión Mundo Vending'; })();
