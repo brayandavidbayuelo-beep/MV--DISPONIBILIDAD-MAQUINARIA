@@ -25,6 +25,7 @@ const role = () => S.user && S.user.role;
 const isMgr = () => role() === 'admin' || role() === 'supervisor';
 const isTech = () => role() === 'tecnico';
 const isOp = () => role() === 'operador';
+const isCom = () => role() === 'comercial';
 const canAct = i => isMgr() || (!!i.assignedTo && i.assignedTo === S.user.name);
 function jparse(s) { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } }
 function uid() { return (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)); }
@@ -58,7 +59,8 @@ const IC = {
   out: '<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/>',
   flip: '<path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
-  dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'
+  dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  brief: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 13h18"/>'
 };
 const ico = (n, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n] || ""}</svg>`;
 const CATSTY = { "Falla técnica": ["wrench", "--c1"], "Medios de pago": ["card", "--c2"], "Desabastecimiento": ["box", "--c3"], "Sin conexión / telemetría": ["wifi", "--c4"], "Energía": ["zap", "--c5"], "Vandalismo": ["shield", "--c6"], "Retiro / traslado": ["truck", "--c7"], "Mantenimiento preventivo": ["cal", "--c8"], "Otro": ["dots", "--c9"] };
@@ -193,9 +195,12 @@ $('bOut').onclick = () => { if (confirm('¿Cerrar sesión en este dispositivo?')
 
 /* ===================== Navegación ===================== */
 function views() {
+  if (isCom()) return [['comercial', 'Comercial', 'brief']];
   if (isOp()) return [['servicios', 'Mis servicios', 'wrench'], ['reportar', 'Reportar', 'camera', 1], ['mis', 'Mis reportes', 'list']];
   if (isTech()) return [['servicios', 'Mis servicios', 'wrench'], ['reportar', 'Reportar', 'camera', 1], ['maquinas', 'Máquinas', 'machine']];
-  return [['tablero', 'Tablero', 'grid'], ['priorizar', 'Priorizar', 'flag'], ['reportar', 'Reportar', 'camera', 1], ['novedades', 'Novedades', 'list'], ['maquinas', 'Máquinas', 'machine']];
+  const v = [['tablero', 'Tablero', 'grid'], ['priorizar', 'Priorizar', 'flag'], ['reportar', 'Reportar', 'camera', 1], ['novedades', 'Novedades', 'list'], ['maquinas', 'Máquinas', 'machine']];
+  if (role() === 'admin') v.push(['comercial', 'Comercial', 'brief']);
+  return v;
 }
 function buildNav() {
   const V = views();
@@ -631,11 +636,12 @@ function render() {
   if (v !== S.lastView && v === 'reportar' && $('v-reportar').dataset.ok) { $('v-reportar').dataset.ok = ''; $('v-reportar').innerHTML = ''; }
   S.lastView = v;
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('on', a.dataset.v === v));
-  ['tablero', 'priorizar', 'novedades', 'maquinas', 'reportar', 'mis', 'servicios'].forEach(x => $('v-' + x).hidden = x !== v);
+  ['tablero', 'priorizar', 'novedades', 'maquinas', 'reportar', 'mis', 'servicios', 'comercial'].forEach(x => $('v-' + x) && ($('v-' + x).hidden = x !== v));
   $('filters').hidden = !['tablero', 'priorizar', 'novedades', 'maquinas'].includes(v);
   const np = S.inc.filter(i => i.status !== 'Cerrada' && !i.assignedTo).length;
   document.querySelectorAll('.nPri').forEach(x => { x.hidden = !np || !isMgr(); x.textContent = np; });
   if (v === 'reportar') { setMsg(''); renderReport(); return; }
+  if (v === 'comercial') { setMsg(''); renderCrm(); return; }
   if (!S.loaded) { setMsg('<div class="empty">Cargando información…</div>'); return; }
   setMsg(!S.machines.length ? `<div class="banner">Aún no hay máquinas cargadas. ${role() === 'admin' ? 'Usa “Actualizar máquinas (CSV Parlevel)” en la pestaña Máquinas.' : 'Pide al administrador que cargue el listado de máquinas.'}</div>` : '');
   if (v === 'tablero') renderDash(); else if (v === 'priorizar') renderPri(); else if (v === 'novedades') renderInc();
@@ -1073,6 +1079,249 @@ $("fileImp").onchange = async e => {
     catch (x) { $("goImp").disabled = false; $("goImp").textContent = 'Actualizar'; alertBox(x.message); }
   };
 };
+
+/* ===================== CRM comercial ===================== */
+const C = { leads: [], inst: [], sellers: [], etapas: [], pasos: {}, minTipo: { 'Café': 1500000, 'Snacks': 1700000, 'Bebidas frías': 1800000 }, at: 0, busy: false, f: { q: '', etapa: '', owner: '', open: '1' } };
+const TIPOS = ['Café', 'Snacks', 'Bebidas frías'];
+const GESTIONES = ['Llamada', 'WhatsApp', 'Correo', 'Visita', 'Reunión', 'Propuesta', 'Otro'];
+const CLOSED = e => e === 'Ganado' || e === 'Perdido';
+const cop = n => n ? '$' + Math.round(+n).toLocaleString('es-CO') : '—';
+const dayOf = ms => ms ? new Date(ms).toLocaleDateString('es-CO', { day: '2-digit', month: 'short' }) : '—';
+const toInputDate = ms => { if (!ms) return ''; const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const fromInputDate = v => v ? new Date(v + 'T09:00').getTime() : null;
+const startToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const reqOf = l => (l.maquinas || []).reduce((a, m) => a + (C.minTipo[m.tipo] || 1700000) * (+m.cantidad || 0), 0);
+const maqTxt = l => (l.maquinas || []).map(m => `${m.cantidad} ${m.tipo}`).join(', ') || '—';
+const PF = { 'Apto': 'p-ok', 'Apto con condiciones': 'p-w', 'No apto': 'p-b' };
+const pfPill = p => p ? `<span class="pill ${PF[p] || ''}">${esc(p)}</span>` : '<span class="mut">—</span>';
+const ETC = { 'Prospecto': '--c9', 'Contactado': '--c4', 'Visita / prefactibilidad': '--c3', 'Propuesta enviada': '--c2', 'Negociación': '--c8', 'Ganado': '--ok', 'Perdido': '--bad' };
+const etPill = e => `<span class="pill" style="background:color-mix(in srgb,var(${ETC[e] || '--c9'}) 14%,transparent);color:var(${ETC[e] || '--c9'})">${esc(e)}</span>`;
+// Avance: etapas superadas + pasos cumplidos de la etapa actual
+function avance(l) {
+  if (l.etapa === 'Perdido') return null;
+  const E = C.etapas.filter(e => e !== 'Perdido'), i = E.indexOf(l.etapa); if (i < 0) return 0;
+  const P = C.pasos[l.etapa] || [], ps = l.pasos || {}, done = P.filter(p => ps[p[0]]).length;
+  return Math.round(((i + (P.length ? done / P.length : 0)) / E.length) * 100);
+}
+const avBar = l => { const a = avance(l); return a == null ? '<span class="mut">—</span>' : `<div style="display:flex;align-items:center;gap:6px;min-width:90px"><span style="flex:1;height:6px;border-radius:3px;background:var(--line);overflow:hidden"><span style="display:block;height:100%;width:${a}%;background:${a >= 80 ? 'var(--ok)' : 'var(--acc)'}"></span></span><b style="font-size:12px">${a}%</b></div>`; };
+const daysIn = l => { const t = (l.etapaMs || {})[l.etapa]; return t ? Math.max(0, Math.floor((Date.now() - t) / 864e5)) : null; };
+function stepper(l) {
+  const E = C.etapas.filter(e => e !== 'Perdido'), cur = E.indexOf(l.etapa), em = l.etapaMs || {};
+  return `<div style="display:flex;gap:4px;margin:6px 0 14px;overflow-x:auto">${E.map((e, k) => { const st = l.etapa === 'Perdido' ? (em[e] ? 'done' : 'todo') : k < cur ? 'done' : k === cur ? 'cur' : 'todo'; const col = st === 'done' ? 'var(--ok)' : st === 'cur' ? 'var(--acc)' : 'var(--line)'; return `<div style="flex:1;min-width:92px"><div style="height:6px;border-radius:3px;background:${col}"></div><div style="font-size:11px;margin-top:4px;font-weight:${st === 'cur' ? 700 : 500};color:${st === 'todo' ? 'var(--mut)' : 'var(--ink)'}">${esc(e)}</div><div class="mut" style="font-size:11px">${em[e] ? dayOf(em[e]) : ''}</div></div>`; }).join('')}</div>`;
+}
+function checklist(l) {
+  const ps = l.pasos || {}, E = C.etapas.filter(e => e !== 'Perdido'), cur = Math.max(0, E.indexOf(l.etapa));
+  const show = l.etapa === 'Perdido' ? E : E.slice(0, cur + 1);
+  return show.map(e => { const P = C.pasos[e] || []; if (!P.length) return ''; const d = P.filter(p => ps[p[0]]).length;
+    return `<div style="margin-bottom:10px"><div style="font-weight:600;font-size:13px;margin-bottom:4px">${esc(e)} <span class="mut" style="font-weight:400">(${d}/${P.length})</span></div>${P.map(p => `<label style="display:flex;gap:8px;align-items:center;padding:3px 0;font-size:14px;cursor:pointer"><input type="checkbox" data-step="${p[0]}" ${ps[p[0]] ? 'checked' : ''} ${l.etapa === 'Perdido' ? 'disabled' : ''}><span style="${ps[p[0]] ? 'text-decoration:line-through;color:var(--mut)' : ''}">${esc(p[1])}</span>${ps[p[0]] ? `<span class="mut" style="font-size:12px;margin-left:auto">${dayOf(ps[p[0]])}</span>` : ''}</label>`).join('')}</div>`; }).join('');
+}
+function nextState(l) {
+  if (CLOSED(l.etapa)) return { cls: '', txt: '—' };
+  if (!l.proxMs) return { cls: 'var(--warn)', txt: 'Sin próxima acción' };
+  const t0 = startToday();
+  if (l.proxMs < t0) return { cls: 'var(--bad)', txt: 'Vencida · ' + dayOf(l.proxMs) };
+  if (l.proxMs < t0 + 864e5) return { cls: 'var(--warn)', txt: 'Hoy' };
+  return { cls: 'var(--ink)', txt: dayOf(l.proxMs) };
+}
+async function loadCrm(force) {
+  if (C.busy || (!force && Date.now() - C.at < 60000)) return;
+  C.busy = true;
+  try { const j = await api('crm'); Object.assign(C, { leads: j.leads || [], inst: j.inst || [], sellers: j.sellers || [], etapas: j.etapas || [], pasos: j.pasos || {}, minTipo: j.minTipo || C.minTipo, at: Date.now() }); renderCrm(true); }
+  catch (e) { if ($('crmBody')) $('crmBody').innerHTML = `<div class="banner">${esc(e.code === 'net' ? 'Sin conexión. Intenta de nuevo cuando tengas señal.' : e.message)}</div>`; }
+  finally { C.busy = false; }
+}
+function crmShell() {
+  let sec = $('v-comercial');
+  if (!sec) { $('v-maquinas').insertAdjacentHTML('afterend', '<section id="v-comercial"></section>'); sec = $('v-comercial'); }
+  if (sec.dataset.ok) return;
+  sec.dataset.ok = '1';
+  sec.innerHTML = `
+    <div class="bar">
+      <input id="cQ" placeholder="Buscar empresa, contacto o ciudad" style="flex:1;min-width:180px">
+      <select id="cEt"><option value="">Todas las etapas</option></select>
+      <select id="cOw" ${role() === 'admin' ? '' : 'hidden'}><option value="">Todos los asesores</option></select>
+      <select id="cOpen"><option value="1">Abiertos</option><option value="">Todos</option><option value="won">Ganados</option><option value="lost">Perdidos</option></select>
+      <button class="pri" id="cNew">${ico('plus', 16)} Nuevo lead</button>
+    </div>
+    <div id="crmBody"><div class="empty">Cargando información comercial…</div></div>`;
+  $('cQ').oninput = e => { C.f.q = e.target.value.trim().toLowerCase(); renderCrm(true); };
+  $('cEt').onchange = e => { C.f.etapa = e.target.value; if (e.target.value) { C.f.open = ''; $('cOpen').value = ''; } renderCrm(true); };
+  $('cOw').onchange = e => { C.f.owner = e.target.value; renderCrm(true); };
+  $('cOpen').onchange = e => { C.f.open = e.target.value; renderCrm(true); };
+  $('cNew').onclick = () => openLead(null);
+}
+function crmFiltered() {
+  const f = C.f;
+  return C.leads.filter(l => (!f.etapa || l.etapa === f.etapa) && (!f.owner || l.owner === f.owner)
+    && (f.open === '1' ? !CLOSED(l.etapa) : f.open === 'won' ? l.etapa === 'Ganado' : f.open === 'lost' ? l.etapa === 'Perdido' : true)
+    && (!f.q || [l.empresa, l.contacto, l.ciudad, l.nit, l.owner].join(' ').toLowerCase().includes(f.q)));
+}
+function renderCrm(fromData) {
+  crmShell();
+  if (!fromData) loadCrm(false);
+  if (!C.at) return;
+  const keep = (sel, vals, first) => { const v = $(sel).value; $(sel).innerHTML = `<option value="">${first}</option>` + vals.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join(''); };
+  keep('cEt', C.etapas, 'Todas las etapas');
+  keep('cOw', [...new Set([...C.sellers, ...C.leads.map(l => l.owner).filter(Boolean)])].sort(), 'Todos los asesores');
+  const L = C.f.owner ? C.leads.filter(l => l.owner === C.f.owner) : C.leads;
+  const open = L.filter(l => !CLOSED(l.etapa)), t0 = startToday();
+  const pipe = open.reduce((a, l) => a + (+l.consumoEst || 0), 0);
+  const due = open.filter(l => l.proxMs && l.proxMs < t0 + 864e5).length;
+  const stale = open.filter(l => !l.proxMs || Date.now() - (l.updatedMs || l.createdMs) > 7 * 864e5).length;
+  const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+  const wonM = L.filter(l => l.etapa === 'Ganado' && l.wonMs >= m0.getTime());
+  const won = L.filter(l => l.etapa === 'Ganado').length, lost = L.filter(l => l.etapa === 'Perdido').length;
+  const K = (ic, l, v, s, cls, go) => `<div class="card k" ${go ? `data-cgo="${go}" style="cursor:pointer" title="Ver detalle"` : ''}><span class="ki" style="color:var(${cls});background:color-mix(in srgb,var(${cls}) 13%,transparent)">${ico(ic, 20)}</span><div><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div></div>`;
+  const pendInst = C.inst.filter(x => x.estado !== 'Instalada');
+  const byLeadInst = {}; pendInst.forEach(x => (byLeadInst[x.leadId] = byLeadInst[x.leadId] || []).push(x));
+  const F = crmFiltered().sort((a, b) => (a.proxMs || 9e15) - (b.proxMs || 9e15));
+  const acts = open.slice().sort((a, b) => (a.proxMs || 0) - (b.proxMs || 0)).filter(l => !l.proxMs || l.proxMs < t0 + 3 * 864e5).slice(0, 12);
+  $('crmBody').innerHTML = `
+    <div class="grid kpis">
+      ${K('brief', 'Leads abiertos', open.length, `${cop(pipe)} / mes en venta estimada`, '--acc', 'open')}
+      ${K('clock', 'Acciones para hoy o vencidas', due, 'según la próxima acción', due ? '--bad' : '--ok', 'due')}
+      ${K('alert', 'Sin gestión', stale, 'sin próxima acción o +7 días sin movimiento', stale ? '--warn' : '--ok', 'stale')}
+      ${K('check', 'Ganados este mes', wonM.length, `${cop(wonM.reduce((a, l) => a + (+l.consumoEst || 0), 0))} / mes`, '--ok', 'won')}
+      ${K('down', 'Tasa de conversión', won + lost ? Math.round(won / (won + lost) * 100) + ' %' : '—', `${won} ganados · ${lost} perdidos`, '--c8', '')}
+    </div>
+    <div class="grid two">
+      <div class="card"><h2>Embudo comercial</h2><p class="note" style="margin:-4px 0 8px">Leads abiertos por etapa y venta estimada mensual</p><div id="cFun"></div></div>
+      <div class="card"><h2>${role() === 'admin' && !C.f.owner ? 'Leads abiertos por asesor' : 'Próximas acciones'}</h2><div id="cSide"></div></div>
+    </div>
+    ${role() === 'admin' && Object.keys(byLeadInst).length ? `<div class="card wide"><h2>Instalaciones por hacer</h2><p class="note" style="margin:-4px 0 8px">Clientes ganados que Operaciones debe instalar</p>
+      <div class="tw"><table><thead><tr><th>Empresa</th><th>Máquinas</th><th>Dirección</th><th>Contacto</th><th>Ganado</th><th></th></tr></thead><tbody>${Object.keys(byLeadInst).map(id => { const l = C.leads.find(x => x.id === id) || {}; const it = byLeadInst[id]; return `<tr><td class="wrap"><a href="#" data-l="${esc(id)}">${esc(it[0].empresa)}</a></td><td>${esc(it.map(x => x.cantidad + ' ' + x.tipo).join(', '))}</td><td class="wrap">${esc([it[0].direccion, it[0].ciudad].filter(Boolean).join(', ') || '—')}</td><td>${esc([it[0].contacto, it[0].telefono].filter(Boolean).join(' · ') || '—')}</td><td>${dayOf(l.wonMs)}</td><td><button data-inst="${esc(id)}">Marcar instalada</button></td></tr>`; }).join('')}</tbody></table></div></div>` : ''}
+    <div class="card wide"><h2>Leads <span class="mut" style="font-weight:400">(${F.length})</span></h2>
+      <div class="tw"><table><thead><tr><th>Empresa</th><th>Ciudad</th><th>Asesor</th><th>Etapa</th><th>Avance</th><th>Máquinas</th><th class="num">Venta est./mes</th><th>Prefactibilidad</th><th>Próxima acción</th><th>Última gestión</th></tr></thead>
+      <tbody>${F.length ? F.map(l => { const n = nextState(l); return `<tr data-l="${esc(l.id)}" style="cursor:pointer"><td class="wrap"><b>${esc(l.empresa)}</b><div class="mut" style="font-size:12px">${esc(l.contacto || '')}</div></td><td>${esc(l.ciudad || '—')}</td><td>${esc(l.owner || '—')}</td><td>${etPill(l.etapa)}${!CLOSED(l.etapa) && daysIn(l) != null ? `<div class="mut" style="font-size:11px">${daysIn(l)} días en la etapa</div>` : ''}</td><td>${avBar(l)}</td><td>${esc(maqTxt(l))}</td><td class="num">${cop(l.consumoEst)}</td><td>${pfPill(l.prefact)}</td><td style="color:${n.cls};font-weight:600">${esc(n.txt)}<div class="mut" style="font-size:12px;font-weight:400">${esc(CLOSED(l.etapa) ? '' : l.proxAccion || '')}</div></td><td>${dayOf(l.updatedMs || l.createdMs)}</td></tr>`; }).join('') : `<tr><td colspan="10" class="empty">${C.leads.length ? 'No hay leads con estos filtros.' : 'Aún no hay leads. Crea el primero con “Nuevo lead”.'}</td></tr>`}</tbody></table></div></div>`;
+  const stages = C.etapas.filter(e => !CLOSED(e));
+  const fun = stages.map(e => { const x = open.filter(l => l.etapa === e); return { l: e, v: x.length, val: x.reduce((a, l) => a + (+l.consumoEst || 0), 0), fn: () => { C.f.etapa = e; C.f.open = ''; $('cEt').value = e; $('cOpen').value = ''; renderCrm(true); } }; });
+  bars($('cFun'), fun.some(x => x.v) ? fun : [], Math.max(1, ...fun.map(x => x.v)), r => `${r.v} · ${cop(r.val)}`, () => 'var(--acc)');
+  if (!fun.some(x => x.v)) $('cFun').innerHTML = '<div class="empty">Sin leads abiertos.</div>';
+  if (role() === 'admin' && !C.f.owner) {
+    const ow = {}; open.forEach(l => { const k = l.owner || '—'; (ow[k] = ow[k] || { v: 0, val: 0 }).v++; ow[k].val += +l.consumoEst || 0; });
+    const rr = Object.entries(ow).map(([l, o]) => ({ l, v: o.v, val: o.val, fn: () => { C.f.owner = l; $('cOw').value = l; renderCrm(true); } })).sort((a, b) => b.v - a.v);
+    bars($('cSide'), rr, rr[0]?.v || 1, r => `${r.v} · ${cop(r.val)}`, () => 'var(--c2)');
+    if (!rr.length) $('cSide').innerHTML = '<div class="empty">Sin leads abiertos.</div>';
+  } else {
+    $('cSide').innerHTML = acts.length ? `<div class="tl">${acts.map(l => { const n = nextState(l); return `<div class="it op" data-l="${esc(l.id)}" style="cursor:pointer"><div><b>${esc(l.empresa)}</b> ${etPill(l.etapa)}</div><div style="color:${n.cls};font-weight:600;font-size:13px">${esc(n.txt)}</div><div class="mut" style="font-size:12px">${esc(l.proxAccion || 'Define la próxima acción')}</div></div>`; }).join('')}</div>` : '<div class="empty">No tienes acciones pendientes en los próximos 3 días.</div>';
+  }
+  $('crmBody').querySelectorAll('[data-l]').forEach(x => x.onclick = e => { e.preventDefault(); openLead(x.dataset.l); });
+  $('crmBody').querySelectorAll('[data-cgo]').forEach(x => x.onclick = () => {
+    const g = x.dataset.cgo; C.f.etapa = ''; $('cEt').value = '';
+    if (g === 'won') { C.f.open = 'won'; } else { C.f.open = '1'; }
+    $('cOpen').value = C.f.open; renderCrm(true);
+    if (g === 'due' || g === 'stale') { const ids = new Set(open.filter(l => g === 'due' ? (l.proxMs && l.proxMs < t0 + 864e5) : (!l.proxMs || Date.now() - (l.updatedMs || l.createdMs) > 7 * 864e5)).map(l => l.id)); $('crmBody').querySelectorAll('tbody tr[data-l]').forEach(tr => tr.hidden = !ids.has(tr.dataset.l)); }
+  });
+  $('crmBody').querySelectorAll('[data-inst]').forEach(b => b.onclick = async () => {
+    if (!confirm('¿Confirmas que Operaciones ya instaló las máquinas de este cliente?')) return;
+    b.disabled = true; try { await api('leadOp', { id: b.dataset.inst, op: 'installed' }); toast('Instalación registrada'); await loadCrm(true); } catch (x) { b.disabled = false; alert(x.message); }
+  });
+}
+function maqRow(m) { return `<div class="mrow" style="display:flex;gap:8px;margin-bottom:6px"><select data-m="t" style="flex:1">${TIPOS.map(t => `<option ${m && m.tipo === t ? 'selected' : ''}>${t}</option>`).join('')}</select><input data-m="q" type="number" min="1" max="99" value="${m ? esc(m.cantidad) : 1}" style="width:80px"><button type="button" data-m="x" title="Quitar">${ico('x', 14)}</button></div>`; }
+function openLead(id) {
+  const l = id ? C.leads.find(x => x.id === id) : null;
+  if (id && !l) return;
+  const d = l || { etapa: 'Prospecto', modalidad: 'Consumo amplio', maquinas: [], owner: S.user.name };
+  const sellers = [...new Set([...C.sellers, d.owner].filter(Boolean))].sort();
+  const form = `<form id="fL" class="fg" style="margin-top:6px">
+      <label class="full">Empresa *<input name="empresa" required maxlength="200" value="${esc(d.empresa || '')}"></label>
+      <label>NIT<input name="nit" maxlength="40" value="${esc(d.nit || '')}"></label>
+      <label>Segmento<input name="segmento" list="segL" maxlength="80" value="${esc(d.segmento || '')}" placeholder="Empresa, hospital, aeropuerto…"></label>
+      <label>Contacto<input name="contacto" maxlength="120" value="${esc(d.contacto || '')}"></label>
+      <label>Cargo<input name="cargo" maxlength="120" value="${esc(d.cargo || '')}"></label>
+      <label>Teléfono<input name="telefono" maxlength="40" value="${esc(d.telefono || '')}"></label>
+      <label>Correo<input name="correo" type="email" maxlength="120" value="${esc(d.correo || '')}"></label>
+      <label>Ciudad<input name="ciudad" maxlength="80" value="${esc(d.ciudad || '')}"></label>
+      <label>Dirección<input name="direccion" maxlength="200" value="${esc(d.direccion || '')}"></label>
+      <label>Origen<input name="origen" list="oriL" maxlength="80" value="${esc(d.origen || '')}" placeholder="Referido, licitación, visita…"></label>
+      ${role() === 'admin' ? `<label>Asesor<select name="owner">${sellers.map(s => `<option ${s === d.owner ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>` : ''}
+      <div class="full" style="border-top:1px solid var(--line);padding-top:10px"><b>Máquinas a instalar</b></div>
+      <div class="full" id="mRows">${(d.maquinas && d.maquinas.length ? d.maquinas : [null]).map(maqRow).join('')}</div>
+      <div class="full"><button type="button" id="mAdd">${ico('plus', 14)} Agregar tipo de máquina</button></div>
+      <label>Modalidad<select name="modalidad"><option ${d.modalidad !== 'Subsidiada' ? 'selected' : ''}>Consumo amplio</option><option ${d.modalidad === 'Subsidiada' ? 'selected' : ''}>Subsidiada</option></select></label>
+      <label>Personas en el sitio<input name="personas" type="number" min="0" value="${esc(d.personas || '')}"></label>
+      <label>Venta estimada mensual ($)<input name="consumoEst" type="number" min="0" step="10000" value="${esc(d.consumoEst || '')}"></label>
+      <label id="subL">Subsidio garantizado mensual ($)<input name="subsidioMes" type="number" min="0" step="10000" value="${esc(d.subsidioMes || '')}"></label>
+      <div class="full" id="pfBox"></div>
+      <div class="full" style="border-top:1px solid var(--line);padding-top:10px"><b>Seguimiento</b></div>
+      <label>Próxima acción<input name="proxAccion" maxlength="300" value="${esc(d.proxAccion || '')}" placeholder="Ej.: enviar propuesta"></label>
+      <label>Fecha próxima acción<input name="proxMs" type="date" value="${toInputDate(d.proxMs)}"></label>
+      <label>Cierre estimado<input name="cierreEstMs" type="date" value="${toInputDate(d.cierreEstMs)}"></label>
+      ${l ? '' : '<label class="full">Nota inicial<textarea name="nota" rows="2" maxlength="1000" placeholder="Cómo llegó el lead, qué necesita…"></textarea></label>'}
+      <datalist id="segL"><option>Empresa / oficinas</option><option>Hospital / clínica</option><option>Aeropuerto</option><option>Universidad / colegio</option><option>Entidad pública</option><option>Industria / planta</option><option>Conjunto residencial</option><option>Transporte / metro</option></datalist>
+      <datalist id="oriL"><option>Referido</option><option>Licitación</option><option>Visita en frío</option><option>Llamada entrante</option><option>Página web</option><option>Aliado (Postobón)</option><option>Cliente actual</option></datalist>
+      <div class="full act"><button type="button" onclick="dlg.close()">Cancelar</button><button class="pri" type="submit">${l ? 'Guardar cambios' : 'Crear lead'}</button></div>
+    </form>`;
+  if (!l) { openDlg('Nuevo lead', 'Datos de la oportunidad comercial', form); bindLeadForm(null); return; }
+  const n = nextState(l), insts = C.inst.filter(x => x.leadId === l.id);
+  openDlg(l.empresa, `${l.etapa} · Asesor: ${l.owner || '—'}`, `
+    <div class="meta">
+      <div>Etapa<b>${etPill(l.etapa)}</b></div>
+      <div>Venta estimada<b>${cop(l.consumoEst)} / mes</b></div>
+      <div>Máquinas<b>${esc(maqTxt(l))}</b></div>
+      <div>Prefactibilidad<b>${pfPill(l.prefact)}</b></div>
+      <div>Próxima acción<b style="color:${n.cls}">${esc(n.txt)}</b></div>
+      <div>Cierre estimado<b>${dayOf(l.cierreEstMs)}</b></div>
+    </div>
+    ${stepper(l)}
+    ${l.etapa === 'Perdido' ? `<div class="banner">Perdido: ${esc(l.motivoPerdida || '')}</div>` : ''}
+    ${insts.length ? `<p><b>Instalación:</b> ${insts.map(x => `${esc(x.cantidad + ' ' + x.tipo)} · <span class="pill ${x.estado === 'Instalada' ? 'p-ok' : 'p-w'}">${esc(x.estado)}</span>`).join(' · ')}</p>` : ''}
+    <h2>Pasos de la gestión <span class="mut" style="font-weight:400;font-size:13px">· avance ${avance(l) ?? '—'}${avance(l) != null ? ' %' : ''}</span></h2><div id="lSteps">${checklist(l)}</div>
+    <h2>Cambiar etapa</h2>
+    <div class="chips" id="lStages" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">${C.etapas.map(e => `<button type="button" data-e="${esc(e)}" ${e === l.etapa ? 'class="pri" disabled' : ''}>${esc(e)}</button>`).join('')}</div>
+    ${CLOSED(l.etapa) ? '' : `<h2>Registrar gestión</h2>
+    <form id="fG" class="fg">
+      <label>Tipo<select name="kind">${GESTIONES.map(g => `<option>${g}</option>`).join('')}</select></label>
+      <label>Fecha próxima acción<input name="proxMs" type="date" value="${toInputDate(l.proxMs)}"></label>
+      <label class="full">Qué pasó *<textarea name="text" rows="2" required maxlength="1000" placeholder="Ej.: se habló con compras, piden propuesta con subsidio"></textarea></label>
+      <label class="full">Próxima acción<input name="proxAccion" maxlength="300" value="${esc(l.proxAccion || '')}"></label>
+      <div class="full act"><button class="pri" type="submit">Guardar gestión</button></div>
+    </form>`}
+    <h2>Historial</h2><div class="tl">${(l.log || []).slice().reverse().map(x => `<div class="it"><div class="mut" style="font-size:12px">${fmtD(x.ms)} · ${esc(x.by)}</div><div>${esc(x.t)}</div></div>`).join('') || '<div class="empty">Sin gestiones.</div>'}</div>
+    <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600">Editar datos del lead</summary>${form}</details>`);
+  bindLeadForm(l);
+  $('lSteps').querySelectorAll('[data-step]').forEach(c => c.onchange = async () => {
+    c.disabled = true;
+    try { await api('leadOp', { id: l.id, op: 'step', step: c.dataset.step, done: c.checked }); await loadCrm(true); openLead(l.id); }
+    catch (x) { c.checked = !c.checked; c.disabled = false; alertBox(x.message); }
+  });
+  $('lStages').querySelectorAll('[data-e]').forEach(b => b.onclick = async () => {
+    const e = b.dataset.e; let motivo = '';
+    if (e === 'Perdido') { motivo = prompt('¿Por qué se perdió? (precio, competencia, no cumple el mínimo, sin respuesta…)'); if (!motivo || !motivo.trim()) return; }
+    if (e === 'Ganado' && !confirm('Al marcarlo como ganado se avisa a Operaciones para programar la instalación de ' + maqTxt(l) + '. ¿Continuar?')) return;
+    b.disabled = true;
+    try { await api('leadOp', { id: l.id, op: 'stage', etapa: e, motivo }); await loadCrm(true); openLead(l.id); toast(e === 'Ganado' ? 'Cliente ganado. Se avisó a Operaciones.' : 'Etapa actualizada'); }
+    catch (x) { b.disabled = false; alertBox(x.message); }
+  });
+  if ($('fG')) $('fG').onsubmit = async e => {
+    e.preventDefault(); const f = new FormData(e.target), btn = e.submitter; btn.disabled = true;
+    try { await api('leadOp', { id: l.id, op: 'note', kind: f.get('kind'), text: f.get('text'), proxMs: fromInputDate(f.get('proxMs')), proxAccion: f.get('proxAccion') }); await loadCrm(true); openLead(l.id); toast('Gestión guardada'); }
+    catch (x) { btn.disabled = false; alertBox(x.message); }
+  };
+}
+function bindLeadForm(l) {
+  const f = $('fL'); if (!f) return;
+  const calc = () => {
+    const maq = [...f.querySelectorAll('.mrow')].map(r => ({ tipo: r.querySelector('[data-m=t]').value, cantidad: +r.querySelector('[data-m=q]').value || 0 })).filter(m => m.cantidad > 0);
+    const sub = f.elements.modalidad.value === 'Subsidiada';
+    $('subL').hidden = !sub;
+    const req = reqOf({ maquinas: maq }), base = Math.max(+f.elements.consumoEst.value || 0, sub ? (+f.elements.subsidioMes.value || 0) : 0);
+    const p = !req || !base ? '' : base >= req ? 'Apto' : base >= req * 0.7 ? 'Apto con condiciones' : 'No apto';
+    $('pfBox').innerHTML = req ? `<div class="banner" style="background:var(--bg2,transparent);border:1px solid var(--line)">Prefactibilidad: ${pfPill(p)} · Venta mínima requerida ${cop(req)} / mes (café $1,5M, snacks $1,7M, bebidas frías $1,8M por máquina)${base ? ` · estimado ${cop(base)} (${Math.round(base / req * 100)} %)` : ' · falta la venta estimada'}</div>` : '';
+    return maq;
+  };
+  f.oninput = f.onchange = calc;
+  $('mAdd').onclick = () => { $('mRows').insertAdjacentHTML('beforeend', maqRow(null)); calc(); };
+  $('mRows').onclick = e => { const b = e.target.closest('[data-m=x]'); if (b) { b.closest('.mrow').remove(); calc(); } };
+  calc();
+  f.onsubmit = async e => {
+    e.preventDefault(); const g = n => (f.elements[n] ? f.elements[n].value : ''), btn = e.submitter; btn.disabled = true;
+    const lead = { id: l ? l.id : '', maquinas: calc(), proxMs: fromInputDate(g('proxMs')), cierreEstMs: fromInputDate(g('cierreEstMs')) };
+    ['empresa', 'nit', 'segmento', 'contacto', 'cargo', 'telefono', 'correo', 'ciudad', 'direccion', 'origen', 'owner', 'modalidad', 'personas', 'consumoEst', 'subsidioMes', 'proxAccion', 'nota'].forEach(k => lead[k] = g(k));
+    try { const j = await api('leadSave', { lead }); await loadCrm(true); openLead(j.id); toast(l ? 'Lead actualizado' : 'Lead creado'); }
+    catch (x) { btn.disabled = false; alertBox(x.message); }
+  };
+}
 
 /* ===================== Filtros ===================== */
 ["per", "fRoute", "fSt", "fCat", "fType", "fState"].forEach(id => $(id).onchange = render);
