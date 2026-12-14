@@ -640,8 +640,23 @@ function render() {
 /* ---------- Tablero ---------- */
 function bars(el, rows, max, fmt, color) {
   if (!rows.length) { el.innerHTML = `<div class="empty">${ico("check", 28)}<div>Sin novedades en este periodo.</div></div>`; return; }
-  el.innerHTML = rows.map(r => `<div class="hb ${r.icon ? '' : 'noi'}" ${r.click ? `data-a="${esc(r.click)}" style="cursor:pointer"` : ""} title="${esc(r.l)}: ${esc(fmt(r))}">${r.icon ? `<span class="ci" style="color:${r.col};background:color-mix(in srgb,${r.col} 14%,transparent)">${ico(r.icon, 15)}</span>` : ""}<span class="t">${esc(r.l)}</span><span class="tr"><span class="f" style="width:${max ? Math.max(2, r.v / max * 100) : 0}%;background:${r.col || (color ? color(r) : "var(--acc)")}"></span></span><span class="n">${fmt(r)}</span></div>`).join("");
+  el.innerHTML = rows.map((r, n) => `<div class="hb ${r.icon ? '' : 'noi'}" ${r.click ? `data-a="${esc(r.click)}" style="cursor:pointer"` : r.fn ? `data-f="${n}" style="cursor:pointer"` : ""} title="${esc(r.l)}: ${esc(fmt(r))}">${r.icon ? `<span class="ci" style="color:${r.col};background:color-mix(in srgb,${r.col} 14%,transparent)">${ico(r.icon, 15)}</span>` : ""}<span class="t">${esc(r.l)}</span><span class="tr"><span class="f" style="width:${max ? Math.max(2, r.v / max * 100) : 0}%;background:${r.col || (color ? color(r) : "var(--acc)")}"></span></span><span class="n">${fmt(r)}</span></div>`).join("");
   el.querySelectorAll("[data-a]").forEach(x => x.onclick = () => openMachine(x.dataset.a));
+  el.querySelectorAll("[data-f]").forEach(x => x.onclick = () => rows[+x.dataset.f].fn());
+}
+// Detalle al tocar una barra: lista de novedades o de repuestos
+function openIncList(t, sub, L) {
+  L = L.slice().sort((a, b) => b.startMs - a.startMs);
+  openDlg(t, sub, L.length ? `<div class="tl">${L.map(i => `<div class="it ${i.status === "Cerrada" ? "cl" : "op"}" data-i="${esc(i.id)}" style="cursor:pointer">
+      <div>${statusPill(i.status)} ${impactPill(i)} <b>${esc(i.machine)}</b></div>
+      <div class="mut" style="font-size:12px">${esc(i.route || "")} · ${esc(i.category)} · ${fmtD(i.startMs)} · ${i.closedMs ? "cerrada " + fmtD(i.closedMs) : "abierta hace " + fmtH((Date.now() - i.startMs) / H)} · Técnico: ${esc(i.assignedTo || "sin asignar")}</div>
+      <div>${esc(i.description)}</div></div>`).join("")}</div>` : '<div class="empty">Sin novedades.</div>');
+  $("dB").querySelectorAll(".it[data-i]").forEach(x => x.onclick = () => openInc(x.dataset.i));
+}
+function openPartList(t, sub, P) {
+  P = P.slice().sort((a, b) => b.sentMs - a.sentMs);
+  openDlg(t, sub, P.length ? `<div class="tw"><table><thead><tr><th>Enviado</th><th>Repuesto</th><th class="num">Cant.</th><th>Ruta</th><th>Máquina</th><th>Devuelve</th><th>Estado</th></tr></thead><tbody>${P.map(x => `<tr data-i="${esc(x.inc.id)}" style="cursor:pointer"><td>${dayFmt(x.sentMs)}</td><td class="wrap">${esc(x.name)}</td><td class="num">${esc(x.qty)}</td><td>${esc(x.inc.route)}</td><td class="wrap">${esc(x.inc.machine)}</td><td>${esc(x.owner || "—")}</td><td>${x.retMs ? '<span class="pill p-ok">Legalizado</span>' : '<span class="pill p-w">Pendiente</span>'}</td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">Sin repuestos.</div>');
+  $("dB").querySelectorAll("tr[data-i]").forEach(x => x.onclick = () => openInc(x.dataset.i));
 }
 function ring(v, size, stroke, col, label, sub) {
   const r = (size - stroke) / 2, c = 2 * Math.PI * r, o = c * (1 - Math.max(0, Math.min(1, v)));
@@ -729,10 +744,11 @@ function renderDash() {
   const tm = ms.filter(x => x.down > 0).sort((a, b) => b.down - a.down).slice(0, 10).map(x => ({ l: x.m.name, v: x.down / H, click: x.m.id }));
   bars($("topDown"), tm, tm[0]?.v || 0, r => fmtH(r.v), () => "var(--bad)");
   const tc = {}; for (const i of open) { const t = i.assignedTo || "Por priorizar"; tc[t] = (tc[t] || 0) + 1; }
-  const tr = Object.entries(tc).map(([l, v]) => ({ l, v })).sort((a, b) => b.v - a.v);
+  const tr = Object.entries(tc).map(([l, v]) => ({ l, v, fn: () => openIncList(l === "Por priorizar" ? "Por priorizar" : "Servicios abiertos · " + l, `${v} ${v === 1 ? "servicio" : "servicios"}`, open.filter(i => (i.assignedTo || "Por priorizar") === l)) })).sort((a, b) => b.v - a.v);
   bars($("byTech"), tr, tr[0]?.v || 0, r => r.v + (r.v === 1 ? " servicio" : " servicios"), r => r.l === "Por priorizar" ? "var(--warn)" : "var(--acc)");
-  const op = {}; for (const i of S.inc.filter(i => i.createdMs >= p.a && i.createdMs <= p.b && (!routeFilter() || i.route === routeFilter()))) { const k = i.reportedBy || "—"; op[k] = (op[k] || 0) + 1; }
-  const orr = Object.entries(op).map(([l, v]) => ({ l, v })).sort((a, b) => b.v - a.v).slice(0, 10);
+  const opL = S.inc.filter(i => i.createdMs >= p.a && i.createdMs <= p.b && (!routeFilter() || i.route === routeFilter()));
+  const op = {}; for (const i of opL) { const k = i.reportedBy || "—"; op[k] = (op[k] || 0) + 1; }
+  const orr = Object.entries(op).map(([l, v]) => ({ l, v, fn: () => openIncList("Reportes de " + l, `${v} ${v === 1 ? "reporte" : "reportes"} en el periodo`, opL.filter(i => (i.reportedBy || "—") === l)) })).sort((a, b) => b.v - a.v).slice(0, 10);
   bars($("byOp"), orr, orr[0]?.v || 0, r => r.v + (r.v === 1 ? " reporte" : " reportes"), () => "var(--c2)");
   const last = S.inc.slice().sort((a, b) => b.createdMs - a.createdMs).slice(0, 6);
   try { renderParts(p); } catch (e) { console.error('repuestos', e); }
@@ -990,14 +1006,14 @@ function renderParts(p) {
   const inP = A.filter(x => x.sentMs >= p.a && x.sentMs <= p.b);
   const sum = (L, key) => { const o = {}; L.forEach(x => { const k = key(x); o[k] = (o[k] || 0) + (+x.qty || 1); }); return Object.entries(o).map(([l, v]) => ({ l, v })).sort((a, b) => b.v - a.v); };
   const u = v => v + (v === 1 ? ' und' : ' und');
-  const byCity = sum(inP, x => x.inc.route || 'Sin ruta');
+  const byCity = sum(inP, x => x.inc.route || 'Sin ruta').map(r => ({ ...r, fn: () => openPartList("Repuestos enviados · " + r.l, `${r.v} und en el periodo`, inP.filter(x => (x.inc.route || 'Sin ruta') === r.l)) }));
   bars($("pCity"), byCity, byCity[0]?.v || 0, x => u(x.v), () => "var(--c4)");
   const names = {}; inP.forEach(x => { const k = x.name.toLowerCase(); names[k] = names[k] || x.name; });
-  const top = sum(inP, x => x.name.toLowerCase()).slice(0, 10).map(x => ({ l: names[x.l], v: x.v }));
+  const top = sum(inP, x => x.name.toLowerCase()).slice(0, 10).map(x => ({ l: names[x.l], v: x.v, fn: () => openPartList(names[x.l], `${x.v} und enviadas en el periodo`, inP.filter(y => y.name.toLowerCase() === x.l)) }));
   bars($("pTop"), top, top[0]?.v || 0, x => u(x.v), () => "var(--c2)");
   const pend = A.filter(x => !x.retMs).sort((a, b) => a.sentMs - b.sentMs), now = Date.now();
   $("pNote").textContent = pend.length ? `${pend.length} envío${pend.length === 1 ? '' : 's'} sin devolver el repuesto dañado. Se legaliza desde la novedad con “Recibí el dañado”.` : 'No hay repuestos pendientes por legalizar.';
-  const own = sum(pend.map(x => ({ ...x, qty: 1 })), x => x.owner || 'Sin responsable');
+  const own = sum(pend.map(x => ({ ...x, qty: 1 })), x => x.owner || 'Sin responsable').map(r => ({ ...r, fn: () => openPartList('Pendientes por legalizar · ' + r.l, r.v + (r.v === 1 ? ' envío' : ' envíos'), pend.filter(x => (x.owner || 'Sin responsable') === r.l)) }));
   bars($("pOwner"), own, own[0]?.v || 0, x => x.v + (x.v === 1 ? ' pendiente' : ' pendientes'), () => "var(--warn)");
   if (!own.length) $("pOwner").innerHTML = '';
   $("pPend").innerHTML = pend.length ? pend.map(x => { const d = Math.floor((now - x.sentMs) / 864e5); return `<tr data-i="${esc(x.inc.id)}" style="cursor:pointer"><td>${esc(x.owner || 'Sin responsable')}</td><td>${esc(x.inc.route)}</td><td class="wrap">${esc(x.inc.machine)}</td><td class="wrap">${esc(x.name)}</td><td class="num">${esc(x.qty)}</td><td>${dayFmt(x.sentMs)}</td><td class="num" style="color:var(${d > 15 ? '--bad' : d > 7 ? '--warn' : '--ink'})">${d}</td></tr>`; }).join('') : `<tr><td colspan="7" class="empty">Sin pendientes.</td></tr>`;
