@@ -1265,7 +1265,7 @@ function openLead(id) {
       <label>Cargo<input name="cargo" maxlength="120" value="${esc(d.cargo || '')}"></label>
       <label>Teléfono<input name="telefono" maxlength="40" value="${esc(d.telefono || '')}"></label>
       <label>Correo<input name="correo" type="email" maxlength="120" value="${esc(d.correo || '')}"></label>
-      <label>Ciudad<input name="ciudad" list="ciuL" maxlength="80" value="${esc(d.ciudad || '')}"></label>
+      <label>Ciudad<select name="ciudadSel">${(() => { const cur = d.ciudad ? leadCity(d) : '', opts = [...new Set([...CIUDADES, ...C.leads.map(leadCity).filter(c => c !== 'Sin ciudad')])].sort((x, y) => x.localeCompare(y, 'es')); return `<option value="">— Selecciona —</option>${opts.map(c => `<option ${c === cur ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__otra">Otra ciudad…</option>`; })()}</select><input name="ciudad" type="hidden" value="${esc(d.ciudad ? leadCity(d) : '')}"><input name="ciudadOtra" maxlength="80" placeholder="Escribe la ciudad" hidden style="margin-top:6px"></label>
       <label>Dirección<input name="direccion" maxlength="200" value="${esc(d.direccion || '')}"></label>
       <label>Origen<input name="origen" list="oriL" maxlength="80" value="${esc(d.origen || '')}" placeholder="Referido, licitación, visita…"></label>
       ${role() === 'admin' ? `<label>Asesor<select name="owner">${sellers.map(s => `<option ${s === d.owner ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>` : ''}
@@ -1282,7 +1282,6 @@ function openLead(id) {
       <label>Fecha próxima acción<input name="proxMs" type="date" value="${toInputDate(d.proxMs)}"></label>
       <label>Cierre estimado<input name="cierreEstMs" type="date" value="${toInputDate(d.cierreEstMs)}"></label>
       ${l ? '' : '<label class="full">Nota inicial<textarea name="nota" rows="2" maxlength="1000" placeholder="Cómo llegó el lead, qué necesita…"></textarea></label>'}
-      <datalist id="ciuL">${[...new Set([...CIUDADES, ...C.leads.map(leadCity).filter(c => c !== 'Sin ciudad')])].sort().map(c => `<option>${esc(c)}</option>`).join('')}</datalist>
       <datalist id="segL"><option>Empresa / oficinas</option><option>Hospital / clínica</option><option>Aeropuerto</option><option>Universidad / colegio</option><option>Entidad pública</option><option>Industria / planta</option><option>Conjunto residencial</option><option>Transporte / metro</option></datalist>
       <datalist id="oriL"><option>Referido</option><option>Licitación</option><option>Visita en frío</option><option>Llamada entrante</option><option>Página web</option><option>Aliado (Postobón)</option><option>Cliente actual</option></datalist>
       <div class="full act"><button type="button" onclick="dlg.close()">Cancelar</button><button class="pri" type="submit">${l ? 'Guardar cambios' : 'Crear lead'}</button></div>
@@ -1345,7 +1344,10 @@ function bindLeadForm(l) {
     $('pfBox').innerHTML = req ? `<div class="banner" style="background:var(--bg2,transparent);border:1px solid var(--line)">Prefactibilidad: ${pfPill(p)} · Venta mínima requerida ${cop(req)} / mes (café $1,5M, snacks $1,7M, bebidas frías $1,8M por máquina)${base ? ` · estimado ${cop(base)} (${Math.round(base / req * 100)} %)` : ' · falta la venta estimada'}</div>` : '';
     return maq;
   };
-  f.oninput = f.onchange = calc;
+  const cs = f.elements.ciudadSel, co = f.elements.ciudadOtra, ch = f.elements.ciudad;
+  const syncCity = () => { co.hidden = cs.value !== '__otra'; ch.value = cs.value === '__otra' ? co.value.trim() : cs.value; };
+  cs.onchange = () => { syncCity(); if (!co.hidden) co.focus(); }; co.oninput = syncCity;
+  f.oninput = f.onchange = e => { if (e && (e.target === cs || e.target === co)) syncCity(); calc(); };
   $('mAdd').onclick = () => { $('mRows').insertAdjacentHTML('beforeend', maqRow(null)); calc(); };
   $('mRows').onclick = e => { const b = e.target.closest('[data-m=x]'); if (b) { b.closest('.mrow').remove(); calc(); } };
   calc();
