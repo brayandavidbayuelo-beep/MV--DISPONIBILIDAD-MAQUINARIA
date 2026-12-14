@@ -704,13 +704,19 @@ function renderDash() {
   $("hero").querySelectorAll("[data-go]").forEach(b => b.onclick = () => location.hash = b.dataset.go);
   $("hDown") && ($("hDown").onclick = () => { $("fState").value = "down"; location.hash = "#maquinas"; });
   $("hPrev") && ($("hPrev").onclick = () => { $("fState").value = "prev"; location.hash = "#maquinas"; });
-  const K = (ic, l, v, s, cls) => `<div class="card k"><span class="ki" style="color:var(${cls || "--acc"});background:color-mix(in srgb,var(${cls || "--acc"}) 13%,transparent)">${ico(ic, 20)}</span><div><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div></div>`;
+  const K = (ic, l, v, s, cls, go) => `<div class="card k"${go ? ` data-kgo="${go}" role="button" tabindex="0" title="Ver detalle" style="cursor:pointer"` : ""}><span class="ki" style="color:var(${cls || "--acc"});background:color-mix(in srgb,var(${cls || "--acc"}) 13%,transparent)">${ico(ic, 20)}</span><div><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div></div>`;
   $("kpis").innerHTML =
-    K("down", "Tiempo fuera de servicio", fmtH(downH), `${inc.length} novedades en el periodo${nPrevP ? ` · ${nPrevP} mant. preventivo` : ""}`, "--acc") +
-    K("flag", "Por priorizar", unassigned, "reportes sin técnico", unassigned ? "--warn" : "--ok") +
+    K("down", "Tiempo fuera de servicio", fmtH(downH), `${inc.length} novedades en el periodo${nPrevP ? ` · ${nPrevP} mant. preventivo` : ""}`, "--acc", "novedades") +
+    K("flag", "Por priorizar", unassigned, "reportes sin técnico", unassigned ? "--warn" : "--ok", "priorizar") +
     K("user", "Tiempo promedio de asignación", mtta == null ? "—" : fmtH(mtta), "del reporte al técnico", "--c4") +
     K("clock", "Tiempo promedio de solución", mttr == null ? "—" : fmtH(mttr), `${closed.length} cerradas en el periodo`, "--c8") +
-    K("wifi", "Sin comunicación >24 h", nocom, "según último reporte Parlevel", nocom ? "--warn" : "--ok");
+    K("wifi", "Sin comunicación >24 h", nocom, "según último reporte Parlevel · ver máquinas", nocom ? "--warn" : "--ok", "nocom");
+  $("kpis").querySelectorAll("[data-kgo]").forEach(c => c.onclick = c.onkeydown = e => {
+    if (e.type === "keydown" && e.key !== "Enter") return;
+    const g = c.dataset.kgo;
+    if (g === "nocom") { $("fState").value = "nocom"; $("fMq").value = ""; $("fType").value = ""; location.hash = "#maquinas"; }
+    else location.hash = "#" + g;
+  });
   $("trend").innerHTML = trendSvg(trend(p));
   const cat = {}; for (const i of inc.filter(isDown)) cat[i.category] = (cat[i.category] || 0) + overlap(i, p);
   const cr = Object.entries(cat).map(([l, v]) => { const s = CATSTY[l] || CATSTY.Otro; return { l, v: v / H, icon: s[0], col: `var(${s[1]})` }; }).sort((a, b) => b.v - a.v);
