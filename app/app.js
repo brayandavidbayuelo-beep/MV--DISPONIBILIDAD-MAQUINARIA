@@ -199,8 +199,8 @@ $('bOut').onclick = () => { if (confirm('¿Cerrar sesión en este dispositivo?')
 /* ===================== Navegación ===================== */
 const CRMV = [['crm', 'Tablero', 'grid'], ['leads', 'Leads', 'brief']];
 const COLV_OP = [['colecta', 'Mi colecta', 'cash', 1]], COLV_PROG = [['programar', 'Programación', 'cal']], COLV_ADM = [['colmaq', 'Máquinas colecta', 'machine']];
-const AUDV = [['auditoria', 'Auditoría', 'shield'], ['consig', 'Consignaciones', 'check'], ['ventas', 'Ventas', 'chart'], ['faltantes', 'Faltantes', 'alert']];
-const VMOD = { crm: 'crm', leads: 'crm', colecta: 'col', programar: 'col', colmaq: 'col', auditoria: 'aud', consig: 'aud', ventas: 'aud', faltantes: 'aud' };
+const AUDV = [['auditoria', 'Auditoría', 'shield'], ['consig', 'Consignaciones', 'check'], ['difs', 'Diferencias', 'cash'], ['ventas', 'Ventas', 'chart'], ['faltantes', 'Faltantes', 'alert']];
+const VMOD = { crm: 'crm', leads: 'crm', colecta: 'col', programar: 'col', colmaq: 'col', auditoria: 'aud', consig: 'aud', difs: 'aud', ventas: 'aud', faltantes: 'aud' };
 const modOf = v => VMOD[v] || 'tec';
 const MODS = { tec: { n: 'Técnico', s: 'Módulo Técnico', i: 'gear', home: 'tablero' }, crm: { n: 'Comercial · CRM', s: 'Módulo Comercial · CRM', i: 'brief', home: 'crm' }, col: { n: 'Servicios y Colectas', s: 'Módulo Servicios y Colectas', i: 'cash', home: 'colecta' }, aud: { n: 'Auditoría de Colectas', s: 'Módulo Auditoría de Colectas', i: 'shield', home: 'auditoria' } };
 const modHome = m => (views().find(v => modOf(v[0]) === m) || [MODS[m].home])[0];
@@ -1505,7 +1505,7 @@ function renderCol(fromData) {
   if (!K$.d) { $('colBody').innerHTML = '<div class="empty">Cargando…</div>'; return; }
   const v = curView();
   if (v === 'colecta') renderMyCol(); else if (v === 'programar') renderProg(); else if (v === 'colmaq') renderColMaq();
-  else if (v === 'auditoria') renderAud(); else if (v === 'consig') renderConsig(); else if (v === 'ventas') renderVentas(); else if (v === 'faltantes') renderFalt();
+  else if (v === 'auditoria') renderAud(); else if (v === 'consig') renderConsig(); else if (v === 'ventas') renderVentas(); else if (v === 'faltantes') renderFalt(); else if (v === 'difs') renderDifs();
 }
 
 /* ---------- Cámara en vivo (no permite galería) ---------- */
@@ -1576,6 +1576,7 @@ function renderMyCol() {
     const closed = c.estado === 'Cerrada';
     return `<div class="card wide" style="margin-bottom:14px"><h2>${ico('truck', 18)} Ruta ${esc(c.ruta)} · <span style="text-transform:capitalize">${esc(diaLong(c.dia))}</span></h2>
       <p class="note" style="margin:-4px 0 10px">${closed ? `Colecta cerrada · ${esc(c.cierreTipo || '')}` : `${done} de ${c.maquinas.length} máquinas listas. Atiende cada máquina en orden y al final cierra la colecta.`}</p>
+      ${!closed && done === c.maquinas.length && c.plazoMs ? (Date.now() > +c.plazoMs ? '<div class="banner">Estás fuera del plazo de 2 horas para cerrar la colecta. Se notificó a Gerencia. Ciérrala de inmediato.</div>' : `<div class="banner" style="background:var(--warnb);color:var(--ink)">Tienes hasta las <b>${new Date(+c.plazoMs).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}</b> para cerrar la colecta con la consignación.</div>`) : ''}
       ${c.maquinas.map((m, k) => { const ok = sent[c.id + '|' + m.asset], a = au[m.asset];
         const st = ok ? '<span class="pill p-ok">Enviada ✓</span>' : a ? `<span class="pill ${a.estado === 'Autorizada' ? 'p-n' : a.estado === 'Negada' ? 'p-b' : 'p-w'}">${a.estado === 'Solicitada' ? 'Esperando autorización' : a.estado === 'Autorizada' ? 'No atender · autorizado' : 'Autorización negada · debes atenderla'}</span>` : '<span class="pill p-w">Pendiente</span>';
         const can = !closed && !ok && !(a && (a.estado === 'Autorizada' || a.estado === 'Solicitada'));
@@ -1610,138 +1611,230 @@ async function upPhoto(k, asset, btn, txt) {
   const r = await api('upload', { b64: await blobToB64(p.blob), mime: 'image/jpeg', kind: 'photo', asset }, 240000);
   p.id = r.id; return r.id;
 }
+function stepHead(n, N, title) {
+  return `<div style="display:flex;gap:4px;margin:0 0 12px">${Array.from({ length: N }, (_, k) => `<span style="flex:1;height:6px;border-radius:3px;background:${k < n ? 'var(--ok)' : k === n ? 'var(--acc)' : 'var(--line)'}"></span>`).join('')}</div><div class="vtag" style="margin-bottom:4px">Paso ${n + 1} de ${N}</div><h3 style="margin:0 0 10px;font-size:17px">${title}</h3>`;
+}
+// Paso a paso estricto: no se avanza sin completar el paso; al final no se muestran valores
 function renderVisit() {
   const c = K$.d.colectas.find(x => x.id === K$.op.cid), m = c && c.maquinas.find(x => x.asset === K$.op.asset);
   if (!m) { K$.op = null; return renderMyCol(); }
+  const o = K$.op; o.vals = o.vals || {}; o.step = o.step || 0;
   const mk = t => `Máq ${m.asset} · ${t} · Ruta ${c.ruta}`;
   const marks = { ef: ['Histórico de EFECTIVO', mk('Histórico efectivo')], tj: ['Histórico de TARJETA', mk('Histórico tarjeta')] };
+  const steps = ['ef'].concat(m.tarjeta ? ['tj'] : [], ['rec', 'fin']), N = steps.length, st = steps[o.step];
+  const titles = { ef: 'Histórico de efectivo', tj: 'Histórico de tarjeta', rec: 'Efectivo recogido de la máquina', fin: 'Confirmar cierre de la máquina' };
+  let inner = '';
+  if (st === 'ef' || st === 'tj') inner = `${photoBox(st, marks[st][0])}<div class="fg" style="margin-top:10px" ${o.ph[st] ? '' : 'hidden'} data-vals>${pairBlock(st, 'Valor que se ve en la foto')}</div>${o.ph[st] ? '' : '<p class="note" style="margin-top:8px">Primero toma la foto; después podrás escribir el valor.</p>'}`;
+  else if (st === 'rec') inner = `<div class="fg">${pairBlock('rec', 'Valor recogido en efectivo')}</div>`;
+  else inner = `<div class="cstep" style="text-align:center;padding:22px"><div style="color:var(--ok)">${ico('check', 40)}</div><p style="font-size:16px;margin:8px 0 0">Completaste todos los pasos de la máquina <b>${esc(m.asset)}</b>.</p><p class="note">Al confirmar, la información se envía a Auditoría y ya no se puede modificar.</p></div>`;
   $('colBody').innerHTML = `<div class="card wide">
     <button data-back style="margin-bottom:10px">← Volver a la ruta</button>
-    <h2>${esc(m.asset)} · ${esc(m.nombre)}</h2><p class="note" style="margin:-4px 0 12px">Toma cada foto y escribe a mano los valores exactamente como se ven. No se puede copiar ni pegar.</p>
-    <div class="cstep"><h3><span class="no">1</span>Histórico de efectivo</h3>${photoBox('ef', marks.ef[0])}<div class="fg" style="margin-top:10px">${pairBlock('ef', 'Valor del histórico de efectivo')}</div></div>
-    ${m.tarjeta ? `<div class="cstep"><h3><span class="no">2</span>Histórico de tarjeta</h3>${photoBox('tj', marks.tj[0])}<div class="fg" style="margin-top:10px">${pairBlock('tj', 'Valor del histórico de tarjeta')}</div></div>` : ''}
-    <div class="cstep"><h3><span class="no">${m.tarjeta ? 3 : 2}</span>Efectivo recogido de la máquina</h3><div class="fg">${pairBlock('rec', 'Valor recogido en efectivo')}</div></div>
-    <button class="pri" id="vSend" style="width:100%;padding:14px;font-size:16px">${ico('check', 18)} Enviar máquina</button>
+    <h2>${esc(m.asset)} · ${esc(m.nombre)}</h2>
+    <div class="cstep">${stepHead(o.step, N, titles[st])}${inner}</div>
+    <div class="act" style="justify-content:space-between">${o.step > 0 ? '<button data-prev>← Paso anterior</button>' : '<span></span>'}
+      ${st === 'fin' ? `<button class="pri" id="vSend" style="padding:14px 18px;font-size:16px">${ico('check', 18)} Confirmar cierre de la máquina</button>` : `<button class="pri" data-next style="padding:12px 18px;font-size:16px">Siguiente →</button>`}</div>
   </div>`;
   const root = $('colBody');
-  bindPairs(root); bindPhotos(root, marks);
-  root.querySelector('[data-back]').onclick = () => { if (confirm('¿Salir sin enviar? Se perderán las fotos de esta máquina.')) { K$.op = null; renderMyCol(); } };
-  $('vSend').onclick = async e => {
-    const btn = e.currentTarget;
+  bindPairs(root);
+  root.querySelectorAll('[data-take]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.take;
+    try { const blob = await takePhoto(marks[k][0], marks[k][1]); const old = o.ph[k]; if (old) URL.revokeObjectURL(old.url); o.ph[k] = { blob, url: URL.createObjectURL(blob) }; delete o.vals[k]; renderVisit(); }
+    catch (e) { if (!e.cancel) alert(e.message); }
+  });
+  root.querySelector('[data-back]').onclick = () => { if (confirm('¿Salir de esta máquina? Se perderá lo que llevas y deberás empezar de nuevo.')) { Object.values(o.ph).forEach(p => p.url && URL.revokeObjectURL(p.url)); K$.op = null; renderMyCol(); } };
+  const prev = root.querySelector('[data-prev]'); if (prev) prev.onclick = () => { o.step--; delete o.vals[steps[o.step]]; renderVisit(); };
+  const next = root.querySelector('[data-next]');
+  if (next) next.onclick = () => {
     try {
-      const histEf = pairVal(root, 'ef', 'efectivo'), histTj = m.tarjeta ? pairVal(root, 'tj', 'tarjeta') : '', recogido = pairVal(root, 'rec', 'efectivo recogido');
-      if (!K$.op.ph.ef) throw new Error('Falta la foto del histórico de efectivo');
-      if (m.tarjeta && !K$.op.ph.tj) throw new Error('Falta la foto del histórico de tarjeta');
-      if (!confirm(`Confirma los valores de la máquina ${m.asset}:\n\nHistórico efectivo: $${histEf.toLocaleString('es-CO')}${m.tarjeta ? `\nHistórico tarjeta: $${(+histTj).toLocaleString('es-CO')}` : ''}\nEfectivo recogido: $${recogido.toLocaleString('es-CO')}\n\nUna vez enviada no se puede modificar.`)) return;
-      btn.disabled = true;
+      if ((st === 'ef' || st === 'tj') && !o.ph[st]) throw new Error('Toma la foto del ' + titles[st].toLowerCase() + ' para continuar');
+      o.vals[st] = pairVal(root, st, st === 'rec' ? 'efectivo recogido' : titles[st].toLowerCase());
+      if ((st === 'ef') && !(o.vals.ef > 0)) { delete o.vals.ef; throw new Error('El histórico de efectivo debe ser mayor a cero'); }
+      o.step++; renderVisit(); scrollTo(0, 0);
+    } catch (x) { alert(x.message); }
+  };
+  const send = $('vSend');
+  if (send) send.onclick = async () => {
+    const need = ['ef', 'rec'].concat(m.tarjeta ? ['tj'] : []);
+    if (need.some(k => o.vals[k] === undefined) || !o.ph.ef || (m.tarjeta && !o.ph.tj)) { o.step = 0; renderVisit(); return alert('Falta completar un paso. Revisa desde el inicio.'); }
+    if (!confirm('¿Confirmas el cierre de la máquina ' + m.asset + '? Una vez enviada no se puede modificar.')) return;
+    send.disabled = true;
+    try {
       const gps = await getGps();
-      const fotoEf = await upPhoto('ef', m.asset, btn, 'Subiendo foto de efectivo…');
-      const fotoTj = m.tarjeta ? await upPhoto('tj', m.asset, btn, 'Subiendo foto de tarjeta…') : '';
-      btn.textContent = 'Enviando…';
-      await api('colVisita', { colectaId: c.id, asset: m.asset, histEf, histTj, recogido, fotoEf, fotoTj, gps });
-      Object.values(K$.op.ph).forEach(p => URL.revokeObjectURL(p.url)); K$.op = null;
-      toast(`Máquina ${m.asset} enviada`); await loadCol(true); scrollTo(0, 0);
-    } catch (x) { btn.disabled = false; btn.innerHTML = `${ico('check', 18)} Enviar máquina`; alert(x.code === 'net' ? 'Sin conexión. Las fotos siguen guardadas aquí; intenta de nuevo cuando tengas señal.' : x.message); }
+      const fotoEf = await upPhoto('ef', m.asset, send, 'Subiendo foto 1…');
+      const fotoTj = m.tarjeta ? await upPhoto('tj', m.asset, send, 'Subiendo foto 2…') : '';
+      send.textContent = 'Enviando…';
+      await api('colVisita', { colectaId: c.id, asset: m.asset, histEf: o.vals.ef, histTj: m.tarjeta ? o.vals.tj : '', recogido: o.vals.rec, fotoEf, fotoTj, gps });
+      Object.values(o.ph).forEach(p => p.url && URL.revokeObjectURL(p.url)); K$.op = null;
+      toast(`Máquina ${m.asset} cerrada`); await loadCol(true); renderMyCol(); scrollTo(0, 0);
+    } catch (x) { send.disabled = false; send.innerHTML = `${ico('check', 18)} Confirmar cierre de la máquina`; alert(x.code === 'net' ? 'Sin conexión. Lo que hiciste sigue guardado aquí; intenta de nuevo cuando tengas señal.' : x.message); }
   };
 }
 function renderCierre() {
   const c = K$.d.colectas.find(x => x.id === K$.op.cid); if (!c) { K$.op = null; return renderMyCol(); }
+  const o = K$.op; o.step = o.step || 0; o.vals = o.vals || {};
   const marks = { cs: ['Comprobante de CONSIGNACIÓN', `Consignación · Ruta ${c.ruta} · ${diaStr(c.dia)}`] };
+  const steps = o.tipo === 'caja' ? ['tipo', 'fin'] : ['tipo', 'cs', 'val', 'fin'], N = steps.length, st = steps[o.step];
+  const titles = { tipo: '¿Qué hiciste con el dinero de la ruta?', cs: 'Foto del comprobante de consignación', val: 'Valor total consignado', fin: 'Confirmar cierre de la colecta' };
+  let inner = '';
+  if (st === 'tipo') inner = `<label style="display:flex;gap:10px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;font-size:15px"><input type="radio" name="tipo" value="consignacion" ${o.tipo !== 'caja' ? 'checked' : ''}> Lo consigné en el banco</label>
+    <label style="display:flex;gap:10px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:10px;font-size:15px"><input type="radio" name="tipo" value="caja" ${o.tipo === 'caja' ? 'checked' : ''}> Lo dejé en caja (oficina)</label>`;
+  else if (st === 'cs') inner = photoBox('cs', marks.cs[0]);
+  else if (st === 'val') inner = `<div class="fg">${pairBlock('cs', 'Valor que dice el comprobante')}</div>`;
+  else inner = `<div style="text-align:center;padding:16px"><div style="color:var(--ok)">${ico('check', 40)}</div><p style="font-size:16px;margin:8px 0">${o.tipo === 'caja' ? 'Registrarás que el dinero quedó en caja. Auditoría confirmará la consignación.' : 'Completaste el registro de la consignación.'}</p><label style="display:block;text-align:left">Observación (opcional)<textarea id="csNota" rows="2" maxlength="300"></textarea></label></div>`;
+  const plazo = c.plazoMs ? new Date(+c.plazoMs) : null, late = plazo && Date.now() > +plazo;
   $('colBody').innerHTML = `<div class="card wide">
     <button data-back style="margin-bottom:10px">← Volver a la ruta</button>
-    <h2>Cierre de colecta · Ruta ${esc(c.ruta)}</h2><p class="note" style="margin:-4px 0 12px">Registra la consignación de todo lo recogido en la ruta hoy. Solo se permite una consignación por día.</p>
-    <div class="cstep"><h3>¿Qué hiciste con el dinero?</h3>
-      <label style="display:flex;gap:8px;align-items:center;padding:6px 0;font-size:15px"><input type="radio" name="tipo" value="consignacion" checked> Lo consigné en el banco</label>
-      <label style="display:flex;gap:8px;align-items:center;padding:6px 0;font-size:15px"><input type="radio" name="tipo" value="caja"> Lo dejé en caja (oficina)</label></div>
-    <div id="csBox"><div class="cstep"><h3><span class="no">1</span>Foto del comprobante</h3>${photoBox('cs', marks.cs[0])}</div>
-    <div class="cstep"><h3><span class="no">2</span>Valor consignado</h3><div class="fg">${pairBlock('cs', 'Valor total consignado')}</div></div></div>
-    <div id="cjBox" hidden><div class="banner" style="background:var(--acc2);color:var(--ink)">Auditoría confirmará la consignación y cargará el soporte.</div></div>
-    <label style="display:block;margin:10px 0">Observación (opcional)<textarea id="csNota" rows="2" maxlength="300"></textarea></label>
-    <button class="pri" id="csSend" style="width:100%;padding:14px;font-size:16px">${ico('check', 18)} Cerrar colecta</button></div>`;
-  const root = $('colBody'); bindPairs(root); bindPhotos(root, marks);
-  const tipo = () => root.querySelector('[name=tipo]:checked').value;
-  root.querySelectorAll('[name=tipo]').forEach(r => r.onchange = () => { $('csBox').hidden = tipo() !== 'consignacion'; $('cjBox').hidden = tipo() === 'consignacion'; });
+    <h2>Cierre de colecta · Ruta ${esc(c.ruta)}</h2>
+    ${plazo ? `<div class="banner" style="${late ? '' : 'background:var(--warnb);color:var(--ink)'}">${late ? 'Estás fuera del plazo de 2 horas para cerrar la colecta. Ciérrala de inmediato.' : 'Tienes hasta las <b>' + plazo.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) + '</b> para cerrar la colecta.'}</div>` : ''}
+    <div class="cstep">${stepHead(o.step, N, titles[st])}${inner}</div>
+    <div class="act" style="justify-content:space-between">${o.step > 0 ? '<button data-prev>← Paso anterior</button>' : '<span></span>'}
+      ${st === 'fin' ? `<button class="pri" id="csSend" style="padding:14px 18px;font-size:16px">${ico('check', 18)} Cerrar colecta</button>` : '<button class="pri" data-next style="padding:12px 18px;font-size:16px">Siguiente →</button>'}</div></div>`;
+  const root = $('colBody'); bindPairs(root);
+  root.querySelectorAll('[data-take]').forEach(b => b.onclick = async () => { try { const blob = await takePhoto(marks.cs[0], marks.cs[1]); if (o.ph.cs) URL.revokeObjectURL(o.ph.cs.url); o.ph.cs = { blob, url: URL.createObjectURL(blob) }; renderCierre(); } catch (e) { if (!e.cancel) alert(e.message); } });
   root.querySelector('[data-back]').onclick = () => { K$.op = null; renderMyCol(); };
-  $('csSend').onclick = async e => {
-    const btn = e.currentTarget;
+  const prev = root.querySelector('[data-prev]'); if (prev) prev.onclick = () => { o.step--; if (steps[o.step] === 'val') delete o.vals.cs; renderCierre(); };
+  const next = root.querySelector('[data-next]');
+  if (next) next.onclick = () => {
     try {
-      const t = tipo(), p = { colectaId: c.id, tipo: t, nota: $('csNota').value };
-      if (t === 'consignacion') {
-        p.valor = pairVal(root, 'cs', 'la consignación');
-        if (!K$.op.ph.cs) throw new Error('Falta la foto del comprobante de consignación');
-        if (!confirm(`Confirmas una consignación por $${p.valor.toLocaleString('es-CO')}?\nUna vez cerrada la colecta no se puede modificar.`)) return;
-        btn.disabled = true; p.foto = await upPhoto('cs', 'Consignacion ' + c.ruta, btn, 'Subiendo comprobante…');
-      } else { if (!confirm('¿Confirmas que dejaste el dinero en caja? Una vez cerrada la colecta no se puede modificar.')) return; btn.disabled = true; }
-      btn.textContent = 'Cerrando…';
-      await api('colCierre', p); K$.op = null; toast('Colecta cerrada. ¡Gracias!'); await loadCol(true);
-    } catch (x) { btn.disabled = false; btn.innerHTML = `${ico('check', 18)} Cerrar colecta`; alert(x.message); }
+      if (st === 'tipo') o.tipo = root.querySelector('[name=tipo]:checked').value === 'caja' ? 'caja' : 'consignacion';
+      if (st === 'cs' && !o.ph.cs) throw new Error('Toma la foto del comprobante para continuar');
+      if (st === 'val') { o.vals.cs = pairVal(root, 'cs', 'la consignación'); if (!(o.vals.cs > 0)) { delete o.vals.cs; throw new Error('El valor consignado debe ser mayor a cero'); } }
+      o.step++; renderCierre(); scrollTo(0, 0);
+    } catch (x) { alert(x.message); }
+  };
+  const send = $('csSend');
+  if (send) send.onclick = async () => {
+    const p = { colectaId: c.id, tipo: o.tipo || 'consignacion', nota: ($('csNota') || {}).value || '' };
+    if (p.tipo === 'consignacion' && (!o.ph.cs || o.vals.cs === undefined)) { o.step = 0; renderCierre(); return alert('Falta completar un paso.'); }
+    if (!confirm('¿Confirmas el cierre de la colecta? Una vez cerrada no se puede modificar.')) return;
+    send.disabled = true;
+    try {
+      if (p.tipo === 'consignacion') { p.valor = o.vals.cs; p.foto = await upPhoto('cs', 'Consignacion ' + c.ruta, send, 'Subiendo comprobante…'); }
+      send.textContent = 'Cerrando…';
+      await api('colCierre', p); K$.op = null; toast('Colecta cerrada. ¡Gracias!'); await loadCol(true); renderMyCol();
+    } catch (x) { send.disabled = false; send.innerHTML = `${ico('check', 18)} Cerrar colecta`; alert(x.message); }
   };
 }
 
-/* ---------- Programación de rutas ---------- */
+/* ---------- Programación de rutas (agrupada por ruta) ---------- */
+function opOfRoute(ruta) { const k = String(ruta || '').trim().toLowerCase(); const o = (K$.d.ops || []).find(u => (u.rutas || []).some(r => String(r).trim().toLowerCase() === k)); return o ? o.name : ''; }
 function renderProg() {
-  const d = K$.d, M = (d.maquinas || []).slice().sort((a, b) => (+a.orden || 99) - (+b.orden || 99));
-  const rutas = [...new Set(M.map(m => m.ruta).filter(Boolean))].sort();
-  const vis = d.visitas || [];
-  const ed = K$.prog.edit ? d.colectas.find(c => c.id === K$.prog.edit) : null;
-  if (!K$.prog.ruta) K$.prog.ruta = ed ? ed.ruta : rutas[0] || '';
-  const def = ed ? ed.dia : (new Date().getHours() >= 14 ? addDia(todayDia(), 1) : todayDia());
-  const RM = M.filter(m => m.ruta === K$.prog.ruta), sel = ed ? new Set(ed.maquinas) : null;
-  const L = (d.colectas || []).filter(c => c.estado !== 'Cancelada').sort((a, b) => +b.dia - +a.dia || String(a.ruta).localeCompare(b.ruta));
-  const pendAut = L.flatMap(c => (c.autoriz || []).filter(x => x.estado === 'Solicitada').map(x => ({ c, x })));
+  const d = K$.d, gg = !!d.gg, M = (d.maquinas || []).slice().sort((a, b) => (+a.orden || 999) - (+b.orden || 999) || String(a.asset).localeCompare(b.asset, 'es', { numeric: true }));
+  const R = {}; M.forEach(m => (R[m.ruta || 'Sin ruta'] = R[m.ruta || 'Sin ruta'] || []).push(m));
+  const rutas = Object.keys(R).sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
+  if (!K$.prog.dia) K$.prog.dia = new Date().getHours() >= 14 ? addDia(todayDia(), 1) : todayDia();
+  K$.prog.open = K$.prog.open || {}; K$.prog.sel = K$.prog.sel || {}; K$.prog.opSel = K$.prog.opSel || {}; K$.prog.mSel = K$.prog.mSel || {};
+  const dia = K$.prog.dia, vis = d.visitas || [];
+  const cols = (d.colectas || []).filter(c => c.estado !== 'Cancelada');
+  const ofDay = r => cols.find(c => c.ruta === r && +c.dia === dia);
+  const pendAut = cols.flatMap(c => (c.autoriz || []).filter(x => x.estado === 'Solicitada').map(x => ({ c, x })));
+  const enviadas = c => c.enviadas != null && c.enviadas !== '' ? +c.enviadas : vis.filter(v => v.colectaId === c.id).length;
+  const ok = m => yesV(m.activo) && m.conBase !== false && !m.falla, aut = !!d.aut;
+  const opts = (sel) => `<option value="">— Sin operador —</option>${(d.ops || []).map(o => `<option ${o.name === sel ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}`;
   $('colBody').innerHTML = `
-    ${pendAut.length ? `<div class="card wide" style="border-color:var(--warn)"><h2>${ico('alert', 18)} Autorizaciones pendientes</h2>${pendAut.map(({ c, x }) => `<div class="cm-row"><div class="n"><b>Máq ${esc(x.asset)} · ${esc(c.ruta)} · ${diaStr(c.dia)}</b><span class="mut">${esc(c.operador)}: ${esc(x.motivo)}</span></div>${role() === 'admin' ? `<button class="pri" data-aut="${esc(c.id)}|${esc(x.asset)}|1">Autorizar</button><button data-aut="${esc(c.id)}|${esc(x.asset)}|0">Negar</button>` : '<span class="pill p-w">Espera a Gerencia General</span>'}</div>`).join('')}</div>` : ''}
-    <div class="card wide"><h2>${ed ? 'Editar programación' : 'Programar ruta'}</h2>
-      ${!M.length ? '<div class="banner">No hay máquinas de colecta configuradas. El administrador debe cargarlas en “Máquinas colecta”.</div>' : `
-      <form id="fP" class="fg">
-        <label>Fecha<input type="date" name="dia" value="${diaOut(def)}" required></label>
-        <label>Operador<select name="op" required><option value="">— Selecciona —</option>${(d.ops || []).map(o => `<option ${ed && ed.operador === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>
-        <label class="full">Ruta<select name="ruta">${rutas.map(r => `<option ${r === K$.prog.ruta ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>
-        <div class="full"><b>Máquinas a atender</b> <span class="mut">(las inactivas aparecen sin marcar)</span>
-          ${RM.map(m => `<label style="display:flex;flex-direction:row;gap:8px;align-items:center;padding:5px 0;font-size:14px;color:var(--ink);font-weight:500"><input type="checkbox" name="m" value="${esc(m.asset)}" ${sel ? (sel.has(m.asset) ? 'checked' : '') : yesV(m.activo) ? 'checked' : ''}> <b>${esc(m.asset)}</b> ${esc(m.nombre)} ${yesV(m.activo) ? '' : '<span class="pill p-w">Inactiva</span>'}</label>`).join('')}</div>
-        <div class="full act">${ed ? '<button type="button" id="pCancelEd">Cancelar edición</button>' : ''}<button class="pri" type="submit">${ed ? 'Guardar cambios' : 'Programar'}</button></div>
-      </form>`}</div>
-    <div class="card wide"><h2>Colectas programadas</h2>
-      <div class="tw"><table><thead><tr><th>Fecha</th><th>Ruta</th><th>Operador</th><th>Estado</th><th class="num">Máquinas enviadas</th><th>Cierre</th><th></th></tr></thead><tbody>
-      ${L.length ? L.map(c => { const n = c.enviadas != null && c.enviadas !== '' ? +c.enviadas : vis.filter(v => v.colectaId === c.id).length; return `<tr><td style="text-transform:capitalize">${esc(diaLong(c.dia))}</td><td>${esc(c.ruta)}</td><td>${esc(c.operador)}</td><td><span class="pill ${c.estado === 'Cerrada' ? 'p-ok' : c.estado === 'En curso' ? 'p-n' : 'p-w'}">${esc(c.estado)}</span></td><td class="num">${n} / ${(c.maquinas || []).length}</td><td>${esc(c.cierreTipo || '—')}</td><td>${c.estado === 'Programada' && !n ? `<button data-ed="${esc(c.id)}">Editar</button> <button data-cx="${esc(c.id)}">Cancelar</button>` : ''}</td></tr>`; }).join('') : '<tr><td colspan="7" class="empty">Aún no hay colectas programadas.</td></tr>'}
+    ${pendAut.length ? `<div class="card wide" style="border-color:var(--warn)"><h2>${ico('alert', 18)} Autorizaciones pendientes</h2>${pendAut.map(({ c, x }) => `<div class="cm-row"><div class="n"><b>Máq ${esc(x.asset)} · ${esc(c.ruta)} · ${diaStr(c.dia)}</b><span class="mut">${esc(c.operador)}: ${esc(x.motivo)}</span></div>${aut ? `<button class="pri" data-aut="${esc(c.id)}|${esc(x.asset)}|1">Autorizar</button><button data-aut="${esc(c.id)}|${esc(x.asset)}|0">Negar</button>` : '<span class="pill p-w">Espera autorización de José o David</span>'}</div>`).join('')}</div>` : ''}
+    <div class="card wide"><h2>Programar rutas</h2>
+      <div class="bar" style="margin:0 0 10px;flex-wrap:wrap"><label class="mut" style="display:flex;gap:6px;align-items:center">Fecha <input type="date" id="pDia" value="${diaOut(dia)}"></label>
+        <input id="pQ" placeholder="Buscar ruta" value="${esc(K$.prog.q || '')}" style="flex:1;min-width:160px">
+        <button id="pAll">Seleccionar todas</button><button class="pri" id="pGo">${ico('cal', 16)} Programar seleccionadas</button></div>
+      <p class="note" style="margin:-2px 0 10px">Cada ruta trae su operador asignado (columna Rutas en Usuarios). Cámbialo solo si alguien debe reemplazarlo. Abre la ruta para ver o quitar máquinas.</p>
+      ${!rutas.length ? '<div class="banner">No hay máquinas de colecta configuradas. Gerencia General debe cargarlas en “Máquinas colecta”.</div>' : rutas.filter(r => !K$.prog.q || r.toLowerCase().includes(K$.prog.q.toLowerCase())).map(r => {
+        const L = R[r], c = ofDay(r), act = L.filter(ok), def = opOfRoute(r), opv = K$.prog.opSel[r] !== undefined ? K$.prog.opSel[r] : def;
+        const ms = K$.prog.mSel[r] || new Set(act.map(m => m.asset)); K$.prog.mSel[r] = ms;
+        return `<details class="vrow" style="padding:0" data-r="${esc(r)}" ${K$.prog.open[r] ? 'open' : ''}><summary style="display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;list-style:none;flex-wrap:wrap">
+          ${c ? `<span style="width:18px"></span>` : `<input type="checkbox" data-sel="${esc(r)}" ${K$.prog.sel[r] ? 'checked' : ''} ${act.length ? '' : 'disabled'} onclick="event.stopPropagation()">`}
+          <b style="flex:1;min-width:160px">${esc(r)}</b>
+          <span class="mut" style="font-size:13px">${act.length} disponibles · ${L.filter(m => !yesV(m.activo)).length} inactivas${L.some(m => m.falla) ? ` · <b style="color:var(--bad)">${L.filter(m => m.falla).length} con falla</b>` : ''}</span>
+          ${c ? `<span class="pill ${c.estado === 'Cerrada' ? 'p-ok' : c.estado === 'En curso' ? 'p-n' : 'p-w'}">${esc(c.estado)} · ${esc(c.operador)} · ${enviadas(c)}/${(c.maquinas || []).length}</span>` : `<select data-op="${esc(r)}" onclick="event.stopPropagation()" style="max-width:200px">${opts(opv)}</select>${opv && opv !== def ? '<span class="pill p-w">Reemplazo</span>' : !def ? '<span class="pill p-b">Sin operador asignado</span>' : ''}`}
+        </summary><div style="padding:0 14px 12px">
+          ${c ? `<div class="mut" style="margin-bottom:6px">Programada para ${esc(diaLong(dia))}. ${c.estado === 'Programada' && !enviadas(c) ? `<button data-cx="${esc(c.id)}">Cancelar programación</button>` : ''}</div>` : ''}
+          ${L.map(m => { const can = ok(m), inC = c && (c.maquinas || []).includes(m.asset); return `<div style="display:flex;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><label style="display:flex;flex-direction:row;gap:8px;align-items:center;font-size:14px;color:var(--ink);font-weight:500;flex:1;min-width:220px;margin:0"><input type="checkbox" data-m="${esc(r)}|${esc(m.asset)}" ${c ? 'disabled' : ''} ${(c ? inC : ms.has(m.asset)) && can ? 'checked' : ''} ${can ? '' : 'disabled'}> <b>${esc(m.asset)}</b> ${esc(m.nombre)}</label>
+            ${m.falla ? `<span class="pill p-b" title="${esc(m.falla)}">Fuera de servicio (técnico)</span>` : ''}${m.conBase === false ? '<span class="pill p-b">Sin histórico base</span>' : ''}
+            ${yesV(m.activo) ? '<span class="pill p-ok">Activa</span>' : `<span class="pill p-w" title="${esc(m.motivo || '')}">Inactiva</span>`}
+            ${aut ? `<button data-tg="${esc(m.asset)}|${yesV(m.activo) ? 0 : 1}" style="font-size:12px;padding:4px 10px">${yesV(m.activo) ? 'Inactivar' : 'Activar'}</button>` : ''}
+            ${!yesV(m.activo) && m.motivo ? `<div class="mut" style="width:100%;font-size:12px;padding-left:26px">Motivo: ${esc(m.motivo)}</div>` : ''}${m.falla ? `<div class="mut" style="width:100%;font-size:12px;padding-left:26px">Novedad técnica abierta: ${esc(m.falla)}</div>` : ''}</div>`; }).join('')}
+        </div></details>`; }).join('')}
+    </div>
+    <div class="card wide"><h2>Colectas recientes</h2><div class="tw"><table><thead><tr><th>Fecha</th><th>Ruta</th><th>Operador</th><th>Estado</th><th class="num">Máquinas</th><th>Cierre</th></tr></thead><tbody>
+      ${cols.slice().sort((a, b) => +b.dia - +a.dia || String(a.ruta).localeCompare(b.ruta)).slice(0, 60).map(c => `<tr><td style="text-transform:capitalize">${esc(diaLong(c.dia))}</td><td>${esc(c.ruta)}</td><td>${esc(c.operador)}</td><td><span class="pill ${c.estado === 'Cerrada' ? 'p-ok' : c.estado === 'En curso' ? 'p-n' : 'p-w'}">${esc(c.estado)}</span>${c.alertaMs ? ' <span class="pill p-b">Demora</span>' : ''}</td><td class="num">${enviadas(c)} / ${(c.maquinas || []).length}</td><td>${esc(c.cierreTipo || '—')}${c.demora === 'Sí' ? ' <span class="pill p-b">Fuera de plazo</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Aún no hay colectas.</td></tr>'}
       </tbody></table></div></div>`;
-  const f = $('fP');
-  if (f) {
-    f.elements.ruta.onchange = e => { K$.prog.ruta = e.target.value; renderProg(); };
-    f.onsubmit = async e => {
-      e.preventDefault(); const btn = e.submitter, maq = [...f.querySelectorAll('[name=m]:checked')].map(x => x.value);
-      if (!maq.length) return alert('Selecciona al menos una máquina');
-      btn.disabled = true;
-      try { await api('colProg', { id: ed ? ed.id : '', dia: diaIn(f.elements.dia.value), operador: f.elements.op.value, ruta: f.elements.ruta.value, maquinas: maq }); toast(ed ? 'Programación actualizada' : 'Ruta programada'); K$.prog.edit = null; await loadCol(true); }
-      catch (x) { btn.disabled = false; alert(x.message); }
-    };
-    if ($('pCancelEd')) $('pCancelEd').onclick = () => { K$.prog.edit = null; renderProg(); };
-  }
-  $('colBody').querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { K$.prog.edit = b.dataset.ed; K$.prog.ruta = ''; renderProg(); scrollTo(0, 0); });
-  $('colBody').querySelectorAll('[data-cx]').forEach(b => b.onclick = async () => { if (!confirm('¿Cancelar esta colecta programada?')) return; b.disabled = true; try { await api('colProg', { op: 'cancel', id: b.dataset.cx }); await loadCol(true); } catch (x) { b.disabled = false; alert(x.message); } });
-  $('colBody').querySelectorAll('[data-aut]').forEach(b => b.onclick = async () => { const [id, asset, ok] = b.dataset.aut.split('|'); b.disabled = true; try { await api('colAutoriza', { id, asset, ok: ok === '1' }); toast(ok === '1' ? 'Autorizado' : 'Negado'); await loadCol(true); } catch (x) { b.disabled = false; alert(x.message); } });
+  const root = $('colBody');
+  $('pDia').onchange = e => { K$.prog.dia = diaIn(e.target.value) || dia; K$.prog.sel = {}; renderProg(); };
+  $('pQ').oninput = e => { K$.prog.q = e.target.value; const pos = e.target.selectionStart; renderProg(); const q = $('pQ'); q.focus(); q.setSelectionRange(pos, pos); };
+  root.querySelectorAll('details[data-r]').forEach(dt => dt.ontoggle = () => { K$.prog.open[dt.dataset.r] = dt.open; });
+  root.querySelectorAll('[data-sel]').forEach(x => x.onchange = () => { K$.prog.sel[x.dataset.sel] = x.checked; });
+  root.querySelectorAll('[data-op]').forEach(x => x.onchange = () => { K$.prog.opSel[x.dataset.op] = x.value; renderProg(); });
+  root.querySelectorAll('[data-m]').forEach(x => x.onchange = () => { const [r, a] = x.dataset.m.split('|'); const s = K$.prog.mSel[r]; x.checked ? s.add(a) : s.delete(a); });
+  $('pAll').onclick = () => { root.querySelectorAll('[data-sel]:not(:disabled)').forEach(x => { x.checked = true; K$.prog.sel[x.dataset.sel] = true; }); };
+  $('pGo').onclick = async e => {
+    const b = e.currentTarget, items = [], err = [];
+    Object.keys(K$.prog.sel).filter(r => K$.prog.sel[r] && R[r] && !ofDay(r)).forEach(r => {
+      const op = K$.prog.opSel[r] !== undefined ? K$.prog.opSel[r] : opOfRoute(r), maq = R[r].filter(m => ok(m) && K$.prog.mSel[r].has(m.asset)).map(m => m.asset);
+      if (!op) err.push(r + ': sin operador'); else if (!maq.length) err.push(r + ': sin máquinas'); else items.push({ dia, ruta: r, operador: op, maquinas: maq });
+    });
+    if (err.length) return alert('Revisa antes de programar:\n' + err.join('\n'));
+    if (!items.length) return alert('Selecciona al menos una ruta');
+    if (!confirm(`¿Programar ${items.length} ruta(s) para el ${diaStr(dia)}?`)) return;
+    b.disabled = true;
+    try {
+      const r = await api('colProg', { items });
+      const bad = (r.res || []).filter(x => !x.ok);
+      K$.prog.sel = {};
+      toast(`${items.length - bad.length} ruta(s) programada(s)`);
+      if (bad.length) alert('No se programaron:\n' + bad.map(x => x.ruta + ': ' + x.error).join('\n'));
+      await loadCol(true); renderProg();
+    } catch (x) { alert(x.message); } finally { b.disabled = false; }
+  };
+  root.querySelectorAll('[data-cx]').forEach(b => b.onclick = async e => { e.preventDefault(); if (!confirm('¿Cancelar esta colecta programada?')) return; b.disabled = true; try { await api('colProg', { op: 'cancel', id: b.dataset.cx }); await loadCol(true); renderProg(); } catch (x) { b.disabled = false; alert(x.message); } });
+  root.querySelectorAll('[data-tg]').forEach(b => b.onclick = async e => {
+    e.preventDefault(); const [asset, on] = b.dataset.tg.split('|'); let motivo = '';
+    if (on === '0') { motivo = prompt('¿Por qué se inactiva la máquina ' + asset + '? (falla operativa, local cerrado, retiro…)'); if (!motivo || !motivo.trim()) return; }
+    b.disabled = true; try { await api('colMaqEstado', { asset, activo: on === '1', motivo }); toast('Máquina ' + asset + (on === '1' ? ' activada' : ' inactivada')); Object.values(K$.prog.mSel || {}).forEach(s => on === '1' ? s.add(asset) : s.delete(asset)); await loadCol(true); renderProg(); } catch (x) { b.disabled = false; alert(x.message); }
+  });
+  root.querySelectorAll('[data-aut]').forEach(b => b.onclick = async () => { const [id, asset, okk] = b.dataset.aut.split('|'); b.disabled = true; try { await api('colAutoriza', { id, asset, ok: okk === '1' }); toast(okk === '1' ? 'Autorizado' : 'Negado'); await loadCol(true); renderProg(); } catch (x) { b.disabled = false; alert(x.message); } });
 }
 
-/* ---------- Máquinas de colecta (configuración) ---------- */
+/* ---------- Máquinas de colecta (solo Gerencia General modifica) ---------- */
 function renderColMaq() {
-  const M = (K$.d.maquinas || []).slice().sort((a, b) => String(a.ruta).localeCompare(b.ruta) || (+a.orden || 99) - (+b.orden || 99));
+  const gg = !!K$.d.gg, M = (K$.d.maquinas || []).slice().sort((a, b) => (+a.orden || 999) - (+b.orden || 999) || String(a.asset).localeCompare(b.asset, 'es', { numeric: true }));
+  const R = {}; M.forEach(m => (R[m.ruta || 'Sin ruta'] = R[m.ruta || 'Sin ruta'] || []).push(m));
+  K$.cmOpen = K$.cmOpen || {};
+  const dis = gg ? '' : 'disabled';
   const row = m => `<tr data-a="${esc(m.asset || '')}">
-    <td><input name="asset" value="${esc(m.asset || '')}" ${m.asset ? 'readonly' : ''} style="width:64px"></td><td><input name="nombre" value="${esc(m.nombre || '')}" style="min-width:220px"></td>
-    <td><input name="ruta" value="${esc(m.ruta || '')}" style="width:120px"></td><td><input name="ciudad" value="${esc(m.ciudad || '')}" style="width:120px"></td>
-    <td style="text-align:center"><input type="checkbox" name="tarjeta" ${yesV(m.tarjeta) ? 'checked' : ''}></td><td style="text-align:center"><input type="checkbox" name="restaTarjeta" ${yesV(m.restaTarjeta) ? 'checked' : ''}></td>
-    <td style="text-align:center"><input type="checkbox" name="activo" ${m.asset ? (yesV(m.activo) ? 'checked' : '') : 'checked'}></td><td><input name="orden" type="number" value="${esc(m.orden || '')}" style="width:56px"></td>
-    <td><input name="baseEf" type="number" value="${esc(m.baseEf || '')}" style="width:120px"></td><td><input name="baseTj" type="number" value="${esc(m.baseTj || '')}" style="width:110px"></td>
-    <td class="mut" style="font-size:12px">${m.baseMs ? fmtD(+m.baseMs) : '—'}</td><td><button class="pri" data-sv>Guardar</button></td></tr>`;
-  $('colBody').innerHTML = `<div class="card wide"><h2>Máquinas de colecta</h2>
-    <p class="note" style="margin:-4px 0 10px"><b>Resta tarjeta:</b> la venta en efectivo = histórico efectivo − histórico tarjeta. <b>Histórico base:</b> último histórico auditado; la app lo actualiza sola con cada auditoría. Modifícalo solo para el arranque o una corrección.</p>
-    <div class="tw"><table><thead><tr><th>Máq.</th><th>Nombre</th><th>Ruta</th><th>Ciudad</th><th>Tarjeta</th><th>Resta tarjeta</th><th>Activa</th><th>Orden</th><th>Histórico base efectivo</th><th>Histórico base tarjeta</th><th>Fecha base</th><th></th></tr></thead>
-    <tbody>${M.map(row).join('')}${row({})}</tbody></table></div></div>`;
-  $('colBody').querySelectorAll('[data-sv]').forEach(b => b.onclick = async () => {
-    const tr = b.closest('tr'), g = n => tr.querySelector(`[name=${n}]`), maq = {};
-    ['asset', 'nombre', 'ruta', 'ciudad', 'orden', 'baseEf', 'baseTj'].forEach(n => maq[n] = g(n).value);
+    <td><b>${esc(m.asset)}</b></td><td><input name="nombre" value="${esc(m.nombre || '')}" style="min-width:220px" ${dis}></td>
+    <td style="text-align:center"><input type="checkbox" name="tarjeta" ${yesV(m.tarjeta) ? 'checked' : ''} ${dis}></td><td style="text-align:center"><input type="checkbox" name="restaTarjeta" ${yesV(m.restaTarjeta) ? 'checked' : ''} ${dis}></td>
+    <td style="text-align:center"><input type="checkbox" name="activo" ${yesV(m.activo) ? 'checked' : ''} ${dis}></td><td><input name="orden" type="number" value="${esc(m.orden || '')}" style="width:56px" ${dis}></td>
+    ${gg ? `<td><input name="baseEf" type="number" value="${esc(m.baseEf ?? '')}" style="width:120px"></td><td><input name="baseTj" type="number" value="${esc(m.baseTj ?? '')}" style="width:110px"></td><td class="mut" style="font-size:12px">${m.baseMs ? fmtD(+m.baseMs) : '—'}</td><td><button class="pri" data-sv>Guardar</button></td>` : ''}</tr>`;
+  $('colBody').innerHTML = `<div class="card wide"><h2 style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">Máquinas de colecta ${gg ? `<button id="cmImp">${ico('dl', 16)} Traer máquinas del módulo técnico</button>` : ''}</h2>
+    ${gg ? `<p class="note" style="margin:-4px 0 10px">La ruta y la ciudad se toman del módulo técnico. <b>Resta tarjeta:</b> venta efectivo = (diferencia de efectivo) − (diferencia de tarjeta). <b>Histórico base:</b> último histórico auditado; la app lo actualiza sola con cada auditoría. Una máquina sin histórico base no se puede programar.</p>`
+      : '<div class="banner">Solo Gerencia General puede modificar esta información.</div>'}
+    ${Object.keys(R).sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map(r => `<details class="vrow" style="padding:0" data-r="${esc(r)}" ${K$.cmOpen[r] ? 'open' : ''}><summary style="padding:12px 14px;cursor:pointer;display:flex;gap:10px;align-items:center"><b style="flex:1">${esc(r)}</b><span class="mut" style="font-size:13px">${R[r].length} máquinas · ${R[r].filter(m => yesV(m.activo)).length} activas</span></summary>
+      <div class="tw" style="margin:0 10px 10px"><table><thead><tr><th>Máq.</th><th>Nombre</th><th>Tarjeta</th><th>Resta tarjeta</th><th>Activa</th><th>Orden</th>${gg ? '<th>Histórico base efectivo</th><th>Histórico base tarjeta</th><th>Fecha base</th><th></th>' : ''}</tr></thead><tbody>${R[r].map(row).join('')}</tbody></table></div></details>`).join('') || '<div class="empty">Sin máquinas.</div>'}</div>`;
+  const root = $('colBody');
+  root.querySelectorAll('details[data-r]').forEach(dt => dt.ontoggle = () => { K$.cmOpen[dt.dataset.r] = dt.open; });
+  if (!gg) return;
+  $('cmImp').onclick = async e => { const b = e.currentTarget; if (!confirm('¿Agregar las máquinas del módulo técnico que aún no están? Quedarán inactivas hasta que registres su histórico base.')) return; b.disabled = true; try { const r = await api('colMaqSave', { op: 'import' }); toast(r.n + ' máquina(s) agregada(s)'); await loadCol(true); renderColMaq(); } catch (x) { alert(x.message); } finally { b.disabled = false; } };
+  root.querySelectorAll('[data-sv]').forEach(b => b.onclick = async () => {
+    const tr = b.closest('tr'), g = n => tr.querySelector(`[name=${n}]`), m = K$.d.maquinas.find(x => x.asset === tr.dataset.a) || {}, maq = { asset: tr.dataset.a, ruta: m.ruta, ciudad: m.ciudad };
+    ['nombre', 'orden', 'baseEf', 'baseTj'].forEach(n => maq[n] = g(n).value);
     ['tarjeta', 'restaTarjeta', 'activo'].forEach(n => maq[n] = g(n).checked);
-    b.disabled = true; try { await api('colMaqSave', { maq }); toast('Máquina guardada'); await loadCol(true); } catch (x) { b.disabled = false; alert(x.message); }
+    if (maq.activo && maq.baseEf === '') return alert('Registra el histórico base antes de activar la máquina');
+    b.disabled = true; try { await api('colMaqSave', { maq }); toast('Máquina ' + maq.asset + ' guardada'); await loadCol(true); renderColMaq(); } catch (x) { b.disabled = false; alert(x.message); }
   });
+}
+
+/* ---------- Recogido vs consignado ---------- */
+function renderDifs() {
+  const d = K$.d, V = d.visitas || [];
+  const L = (d.colectas || []).filter(c => c.estado === 'Cerrada').map(c => { const st = colStats(c, V), cons = c.cierreTipo === 'Consignación' ? nOf(c.consigValor) : null, banco = c.bancoValor !== '' && c.bancoValor != null ? nOf(c.bancoValor) : null; return { c, st, cons, banco, d1: cons == null ? null : cons - st.rec, d2: banco == null ? null : banco - st.rec }; })
+    .filter(x => K$.difAll || (x.d1 && x.d1 !== 0) || (x.d2 && x.d2 !== 0)).sort((a, b) => +b.c.dia - +a.c.dia);
+  const cell = v => v == null ? '<span class="mut">—</span>' : `<b style="color:${v < 0 ? 'var(--bad)' : v > 0 ? 'var(--warn)' : 'var(--ok)'}">${money(v)}</b>`;
+  $('colBody').innerHTML = `<div class="card wide"><h2 style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">Recogido vs consignado <select id="dAll"><option value="0">Solo con diferencia</option><option value="1" ${K$.difAll ? 'selected' : ''}>Todas las colectas</option></select></h2>
+    <p class="note" style="margin:-4px 0 10px">Compara el efectivo que el operador reportó haber recogido en las máquinas contra lo que consignó y contra lo que ingresó al banco. Es independiente del sobrante/faltante por históricos.</p>
+    <div class="tw"><table><thead><tr><th>Fecha</th><th>Ruta</th><th>Operador</th><th>Cierre</th><th class="num">Recogido en máquinas</th><th class="num">Consignado (operador)</th><th class="num">Diferencia recogido vs consignado</th><th class="num">Ingresó al banco</th><th class="num">Diferencia recogido vs banco</th></tr></thead><tbody>
+    ${L.length ? L.map(x => `<tr data-c="${esc(x.c.id)}" style="cursor:pointer"><td>${diaStr(x.c.dia)}</td><td>${esc(x.c.ruta)}</td><td>${esc(x.c.operador)}</td><td>${esc(x.c.cierreTipo)}${x.c.demora === 'Sí' ? ' <span class="pill p-b">Fuera de plazo</span>' : ''}</td><td class="num">${money(x.st.rec)}</td><td class="num">${x.cons == null ? 'En caja' : money(x.cons)}</td><td class="num">${cell(x.d1)}</td><td class="num">${x.banco == null ? '<span class="mut">Por confirmar</span>' : money(x.banco)}</td><td class="num">${cell(x.d2)}</td></tr>`).join('') : `<tr><td colspan="9" class="empty">${K$.difAll ? 'Sin colectas cerradas en el periodo.' : 'No hay diferencias entre lo recogido y lo consignado.'}</td></tr>`}</tbody></table></div></div>`;
+  $('dAll').onchange = e => { K$.difAll = e.target.value === '1'; renderDifs(); };
+  $('colBody').querySelectorAll('[data-c]').forEach(tr => tr.onclick = () => { K$.audC = tr.dataset.c; location.hash = '#auditoria'; });
 }
 
 /* ---------- Auditoría ---------- */
@@ -1802,7 +1895,8 @@ function renderAudDet() {
     <div class="meta"><div>Máquinas<b>${st.vs.length} de ${st.n} recibidas</b></div><div>Auditadas<b>${st.aud.length}</b></div>
       <div>Venta efectivo<b>${money(st.ef)}</b></div><div>Venta tarjeta<b>${money(st.tj)}</b></div><div>Venta total<b>${money(st.tot)}</b></div>
       <div>Recogido (operador)<b>${money(st.rec)}</b></div><div>Sobrante / faltante<b style="color:${st.sob < 0 ? 'var(--bad)' : 'var(--ok)'}">${money(st.sob)}</b></div>
-      <div>Cierre<b>${c.estado === 'Cerrada' ? esc(c.cierreTipo) + (c.cierreTipo === 'Consignación' ? ' ' + money(c.consigValor) : '') : 'En ruta'}</b></div></div>
+      <div>Cierre<b>${c.estado === 'Cerrada' ? esc(c.cierreTipo) + (c.cierreTipo === 'Consignación' ? ' ' + money(c.consigValor) : '') : 'En ruta'}</b>${c.demora === 'Sí' ? '<span class="pill p-b">Fuera del plazo de 2 h</span>' : c.alertaMs ? '<span class="pill p-b">Alerta de demora</span>' : ''}</div>
+      ${c.estado === 'Cerrada' && c.cierreTipo === 'Consignación' ? `<div>Recogido vs consignado<b style="color:${nOf(c.consigValor) - st.rec < 0 ? 'var(--bad)' : nOf(c.consigValor) - st.rec > 0 ? 'var(--warn)' : 'var(--ok)'}">${money(nOf(c.consigValor) - st.rec)}</b></div>` : ''}</div>
     ${audSt ? '<div class="banner" style="background:var(--okb);color:var(--ok)">Todos los históricos están auditados. Confirma la consignación en “Consignaciones”.</div>' : ''}
     ${c.consigFoto ? `<div style="margin-bottom:10px">${cthumb(c.consigFoto, 'Comprobante de consignación (operador)')}</div>` : ''}
   </div>${(c.maquinas || []).map(box).join('')}`;
@@ -1879,7 +1973,7 @@ function renderVentas() {
       <select id="vR"><option value="">Todas las rutas</option>${opts('ruta', f.ruta)}</select>
       <select id="vO"><option value="">Todos los operadores</option>${opts('operador', f.op)}</select>
       <select id="vM"><option value="">Todas las máquinas</option>${[...new Set(A.map(v => v.asset))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map(a => `<option value="${esc(a)}" ${a === f.maq ? 'selected' : ''}>${esc(a)} · ${esc((CM[a] || {}).nombre || '')}</option>`).join('')}</select>
-      <button id="vCsv">${ico('dl', 16)} Descargar detalle</button></div>
+      <button id="vCsv">${ico('dl', 16)} Descargar ventas</button></div>
     ${pend ? `<div class="banner">${pend} máquina(s) del periodo aún no están auditadas y no se incluyen en las ventas.</div>` : ''}
     <div class="grid kpis">${K('chart', 'Venta total', money(tot.t), `${F.length} visitas auditadas`, '--acc')}${K('cash', 'Venta en efectivo', money(tot.ef), 'según históricos', '--ok')}${K('card', 'Venta con tarjeta', money(tot.tj), 'según históricos', '--c8')}${K('box', 'Efectivo recogido', money(tot.rec), 'reportado por operadores', '--c4')}${K('alert', 'Faltantes', money(-tot.fal), `sobrantes ${money(tot.sob)}`, tot.fal ? '--bad' : '--ok')}</div>
     <div class="card wide"><h2>Venta por día</h2><div id="vBars"></div></div>
@@ -1896,8 +1990,12 @@ function renderVentas() {
   $('vO').onchange = e => { f.op = e.target.value; renderVentas(); }; $('vM').onchange = e => { f.maq = e.target.value; renderVentas(); };
   $('vCsv').onclick = () => {
     const q = x => { const s = String(x ?? ''); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    const head = ['Fecha', 'Ciudad', 'Ruta', 'Operador', 'Máquina', 'Nombre', 'Histórico efectivo', 'Histórico tarjeta', 'Histórico anterior efectivo', 'Histórico anterior tarjeta', 'Resta tarjeta', 'Venta efectivo', 'Venta tarjeta', 'Venta total', 'Recogido', 'Sobrante/faltante', 'Auditoría', 'Auditó'];
-    const rows = F.slice().sort((a, b) => +a.dia - +b.dia || String(a.asset).localeCompare(b.asset)).map(v => [diaStr(v.dia), v.ciudad, v.ruta, v.operador, v.asset, v.nombre, v.histEf, v.histTj, v.prevEf, v.prevTj, v.resta, v.ventaEf, v.ventaTj, v.ventaTotal, v.recogido, v.sobrante, v.audEstado, v.audBy]);
+    // Solo Gerencia General descarga históricos; los demás solo ventas
+    const gg = !!K$.d.gg, srt = F.slice().sort((a, b) => +a.dia - +b.dia || String(a.asset).localeCompare(b.asset, 'es', { numeric: true }));
+    const head = gg ? ['Fecha', 'Ciudad', 'Ruta', 'Operador', 'Máquina', 'Nombre', 'Histórico efectivo', 'Histórico tarjeta', 'Histórico anterior efectivo', 'Histórico anterior tarjeta', 'Resta tarjeta', 'Venta efectivo', 'Venta tarjeta', 'Venta total', 'Recogido', 'Sobrante/faltante', 'Auditoría', 'Auditó']
+      : ['Fecha', 'Ciudad', 'Ruta', 'Máquina', 'Nombre', 'Venta efectivo', 'Venta tarjeta', 'Venta total'];
+    const rows = srt.map(v => gg ? [diaStr(v.dia), v.ciudad, v.ruta, v.operador, v.asset, v.nombre, v.histEf, v.histTj, v.prevEf, v.prevTj, v.resta, v.ventaEf, v.ventaTj, v.ventaTotal, v.recogido, v.sobrante, v.audEstado, v.audBy]
+      : [diaStr(v.dia), v.ciudad, v.ruta, v.asset, v.nombre, v.ventaEf, v.ventaTj, v.ventaTotal]);
     const csv = '﻿' + [head, ...rows].map(r => r.map(q).join(';')).join('\r\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = `ventas_${f.desde}_${f.hasta}.csv`; a.click();
   };
@@ -1926,7 +2024,7 @@ function faltReport(x) {
   const fig = (id, cap) => img(id).replace('{c}', esc(cap));
   const v = x.v, c = x.c, cons = 'F-' + String(x.dia) + '-' + String(x.id).replace(/[^A-Z0-9]/gi, '').slice(-8).toUpperCase();
   const rows = x.tipo === 'maq'
-    ? [['Histórico anterior efectivo', money(v.prevEf)], ['Histórico actual efectivo (auditado)', money(v.histEf)], ...(v.histTj !== '' ? [['Histórico anterior tarjeta', money(v.prevTj)], ['Histórico actual tarjeta (auditado)', money(v.histTj)], ['Venta con tarjeta', money(v.ventaTj)]] : []), ['Regla de cálculo', v.resta === 'Sí' ? 'Efectivo = diferencia efectivo − diferencia tarjeta' : 'Efectivo = diferencia del histórico de efectivo'], ['Venta en efectivo según históricos', money(v.ventaEf)], ['Efectivo recogido reportado por el operador', money(v.recogido)]]
+    ? [['Venta en efectivo según históricos (auditada)', money(v.ventaEf)], ['Efectivo recogido reportado por el operador', money(v.recogido)]]
     : [['Efectivo recogido en máquinas (reportado)', money(x.st.rec)], ['Venta en efectivo según históricos (auditada)', money(x.st.ef)], ['Tipo de cierre', c.cierreTipo], ...(c.cierreTipo === 'Consignación' ? [['Consignado según el operador', money(c.consigValor)]] : []), ['Valor que ingresó al banco (Auditoría)', money(c.bancoValor)]];
   const desc = x.tipo === 'maq'
     ? `En la auditoría de la colecta del ${diaStr(x.dia)}, ruta ${x.ruta}, máquina ${v.asset} (${v.nombre}), el efectivo recogido reportado por el operador ${x.op} (${money(v.recogido)}) es inferior a la venta en efectivo calculada con los históricos de la máquina (${money(v.ventaEf)}), lo que genera un faltante de ${money(x.falt)}.`
@@ -1937,16 +2035,19 @@ function faltReport(x) {
     h2{font-size:14px;margin:18px 0 6px;color:#ED3142;text-transform:uppercase;letter-spacing:.04em}.tot{font-size:16px;font-weight:700;color:#ED3142}
     .ev{display:flex;gap:12px;flex-wrap:wrap}figure{margin:0;width:48%}figure img{width:100%;border:1px solid #cfd6de;border-radius:6px}figcaption{font-size:11px;color:#555}
     .lines div{border-bottom:1px solid #999;height:26px}.firmas{display:grid;grid-template-columns:1fr 1fr;gap:40px 40px;margin-top:40px}.firmas div{border-top:1px solid #333;padding-top:6px;font-size:12px}
-    @media print{body{margin:14mm}button{display:none}}</style></head><body>
+    .tb{position:sticky;top:0;display:flex;gap:10px;justify-content:space-between;align-items:center;background:#fff;padding:10px 0;margin:-10px 0 10px;border-bottom:1px solid #e3e8ee;z-index:5}
+    .tb button{font:600 14px Arial;padding:10px 16px;border-radius:8px;border:1px solid #cfd6de;background:#fff;cursor:pointer}.tb .p{background:#00A0D2;color:#fff;border-color:#00A0D2}
+    @media print{body{margin:14mm}button,.tb{display:none}}</style></head><body>
+    <div class="tb"><button onclick="window.close();setTimeout(function(){history.length>1?history.back():location.replace('about:blank')},150)">✕ Cerrar y volver a la app</button><button class="p" onclick="print()">Imprimir / Guardar PDF</button></div>
     <div class="hd"><img src="${logo}" alt="Mundo Vending"><div><h1>REPORTE DE FALTANTE EN COLECTA</h1><div class="cons">Consecutivo ${cons}<br>Generado: ${new Date().toLocaleString('es-CO')}</div></div></div>
     <h2>Datos de la novedad</h2><table><tr><th>Fecha de la colecta</th><td>${diaStr(x.dia)}</td></tr><tr><th>Ciudad / Ruta</th><td>${esc(x.ciudad || '')} · ${esc(x.ruta)}</td></tr><tr><th>Operador responsable</th><td>${esc(x.op)}</td></tr><tr><th>Novedad</th><td>${esc(x.que)}</td></tr>
       ${x.tipo === 'maq' ? `<tr><th>Auditado por</th><td>${esc(v.audBy)} · ${v.audMs ? new Date(+v.audMs).toLocaleString('es-CO') : ''}</td></tr>` : `<tr><th>Confirmado por</th><td>${esc(c.bancoBy)} · ${c.bancoMs ? new Date(+c.bancoMs).toLocaleString('es-CO') : ''}</td></tr>`}</table>
     <h2>Valores</h2><table>${rows.map(r => `<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join('')}<tr><th>Valor faltante</th><td class="tot">${money(x.falt)}</td></tr></table>
     <h2>Descripción</h2><p>${esc(desc)}</p><p>Se escala la novedad al área de Talento Humano para el proceso correspondiente, de acuerdo con las obligaciones del operador sobre el manejo del dinero de la compañía.</p>
-    <h2>Evidencias</h2><div class="ev">${x.tipo === 'maq' ? fig(v.fotoEf, 'Histórico de efectivo') + fig(v.fotoTj, 'Histórico de tarjeta') : fig(c.consigFoto, 'Comprobante del operador') + fig(c.soporteFoto, 'Soporte de consignación')}</div>
+    ${x.tipo === 'maq' ? '' : `<h2>Evidencias</h2><div class="ev">${fig(c.consigFoto, 'Comprobante del operador') + fig(c.soporteFoto, 'Soporte de consignación')}</div>`}
     <h2>Descargos del operador</h2><div class="lines"><div></div><div></div><div></div><div></div></div>
     <div class="firmas"><div>Operador: ${esc(x.op)}<br>C.C.</div><div>Auditoría de colectas</div><div>Gerencia de Operaciones</div><div>Talento Humano</div></div>
-    <p style="margin-top:24px"><button onclick="print()">Imprimir / Guardar PDF</button></p></body></html>`;
+    </body></html>`;
   const w = window.open('', '_blank'); if (!w) return alert('Permite las ventanas emergentes para descargar el reporte.');
   w.document.write(html); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (e) { } }, 900);
 }
