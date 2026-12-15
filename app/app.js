@@ -284,8 +284,13 @@ function applyData(j) {
   // Códigos siempre como texto (la hoja puede guardar 220 como número) y cada novedad enlazada a su máquina
   S.machines.forEach(m => { m.id = String(m.id == null ? '' : m.id).trim(); m.asset = String(m.asset == null ? '' : m.asset).trim(); });
   const nk = v => String(v == null ? '' : v).trim().toLowerCase(), ix = {};
-  S.machines.forEach(m => { ix['i:' + nk(m.id)] = m.id; if (m.asset && !ix['a:' + nk(m.asset)]) ix['a:' + nk(m.asset)] = m.id; if (m.name && !ix['n:' + nk(m.name)]) ix['n:' + nk(m.name)] = m.id; });
-  S.inc.forEach(i => { const a = nk(i.asset); i.mid = ix['i:' + a] || ix['a:' + a] || (/^s\d+$/.test(a) && ix['i:' + a.slice(1)]) || ix['n:' + nk(i.machine)] || String(i.asset == null ? '' : i.asset).trim(); });
+  const nmk = v => String(v == null ? '' : v).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  S.machines.forEach(m => { ix['i:' + nk(m.id)] = m.id; if (m.asset && !ix['a:' + nk(m.asset)]) ix['a:' + nk(m.asset)] = m.id; if (m.name && !ix['n:' + nmk(m.name)]) ix['n:' + nmk(m.name)] = m.id; });
+  // Un mismo número puede ser el System ID de una máquina y el número de activo de otra: el nombre de la novedad decide
+  S.inc.forEach(i => {
+    const a = nk(i.asset), byId = ix['i:' + a], byAs = ix['a:' + a], byS = /^s\d+$/.test(a) ? ix['i:' + a.slice(1)] : null, byN = ix['n:' + nmk(i.machine)], numN = (String(i.machine || '').match(/^\s*(\d+)/) || [])[1];
+    i.mid = (byN && (byN === byId || byN === byAs || byN === byS)) ? byN : (byId && byAs && byId !== byAs) ? (byN || (numN === a ? byAs : byId)) : byId || byAs || byS || byN || String(i.asset == null ? '' : i.asset).trim();
+  });
   if (j.me) { S.user = { ...S.user, ...j.me }; localStorage.setItem('mv_user', JSON.stringify(S.user)); }
   S.snapMs = Math.max(0, ...S.machines.map(m => m.lastCommMs || 0)) || null;
   S.loaded = true;
