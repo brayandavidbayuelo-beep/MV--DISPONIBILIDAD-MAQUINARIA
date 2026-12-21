@@ -1145,7 +1145,7 @@ $("fileImp").onchange = async e => {
 };
 
 /* ===================== CRM comercial ===================== */
-const C = { leads: [], inst: [], sellers: [], etapas: [], pasos: {}, minTipo: { 'Café': 1500000, 'Snacks': 1700000, 'Bebidas frías': 1800000 }, at: 0, busy: false, f: { q: '', etapa: '', owner: '', open: '1', ciudad: '', flag: '' } };
+const C = { leads: [], inst: [], sellers: [], etapas: [], pasos: {}, minTipo: { 'Café': 1500000, 'Snacks': 1700000, 'Bebidas frías': 1800000 }, at: 0, busy: false, f: { q: '', etapa: '', owner: '', open: '1', ciudad: '', flag: '' } , sort: { k: 'prox', d: 1 } };
 const TIPOS = ['Café', 'Snacks', 'Bebidas frías'];
 const TCOL = { 'Café': '#8B5A2B', 'Snacks': 'var(--acc)', 'Bebidas frías': 'var(--bad)' };
 const CIUDADES = ['Bogotá', 'Medellín', 'Cali', 'Barranquilla', 'Cartagena', 'Bucaramanga', 'Pereira', 'Ibagué', 'Pasto', 'Leticia', 'Popayán', 'Arauca', 'Cúcuta', 'Montería', 'Santa Marta', 'Villavicencio', 'Neiva', 'Manizales', 'Armenia', 'Tunja', 'Valledupar', 'Riohacha', 'San Andrés'];
@@ -1274,7 +1274,10 @@ function renderCrm(fromData) {
   const K = (ic, l, v, s, cls, go) => `<div class="card k" ${go ? `data-cgo="${go}" style="cursor:pointer" title="Ver detalle"` : ''}><span class="ki" style="color:var(${cls});background:color-mix(in srgb,var(${cls}) 13%,transparent)">${ico(ic, 20)}</span><div><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div></div>`;
   const pendInst = C.inst.filter(x => x.estado !== 'Instalada');
   const byLeadInst = {}; pendInst.forEach(x => (byLeadInst[x.leadId] = byLeadInst[x.leadId] || []).push(x));
-  const F = crmFiltered().sort((a, b) => (a.proxMs || 9e15) - (b.proxMs || 9e15));
+  const SK = { emp: l => (l.empresa || '').toLowerCase(), av: l => { const a = avance(l); return a == null ? -1 : a; }, venta: l => +l.consumoEst || 0, prox: l => l.proxMs || 9e15, ult: l => l.updatedMs || l.createdMs || 0, dias: l => CLOSED(l.etapa) ? -1 : (daysIn(l) ?? -1) };
+  const sk = SK[C.sort.k] || SK.prox, sd = C.sort.d;
+  const F = crmFiltered().sort((a, b) => { const x = sk(a), y = sk(b); return (x < y ? -1 : x > y ? 1 : 0) * sd || (a.proxMs || 9e15) - (b.proxMs || 9e15); });
+  const TH = (k, t, cls) => `<th data-sort="${k}" class="${cls || ''}" style="cursor:pointer;white-space:nowrap;user-select:none" title="Ordenar">${t} <span style="opacity:${C.sort.k === k ? 1 : .35}">${C.sort.k === k ? (C.sort.d > 0 ? '▲' : '▼') : '↕'}</span></th>`;
   const acts = open.slice().sort((a, b) => (a.proxMs || 0) - (b.proxMs || 0)).filter(l => !l.proxMs || l.proxMs < t0 + 3 * 864e5).slice(0, 12);
   const DASH = `
     <div class="grid kpis">
@@ -1296,7 +1299,7 @@ function renderCrm(fromData) {
 `;
   const LEADS = `    ${(() => { const ch = []; const fl = { due: 'Acciones para hoy o vencidas', stale: 'Sin gestión' }; if (C.f.flag) ch.push(['flag', fl[C.f.flag]]); if (C.f.ciudad) ch.push(['ciudad', C.f.ciudad]); if (C.f.etapa) ch.push(['etapa', C.f.etapa]); if (C.f.owner) ch.push(['owner', C.f.owner]); return ch.length ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px">${ch.map(([k, t]) => `<button data-clr="${k}" style="font-size:12px">${esc(t)} ✕</button>`).join('')}</div>` : ''; })()}
     <div class="card wide"><h2>Leads <span class="mut" style="font-weight:400">(${F.length})</span></h2>
-      <div class="tw"><table><thead><tr><th>Empresa</th><th>Ciudad</th><th>Asesor</th><th>Etapa</th><th>Avance</th><th>Máquinas</th><th class="num">Venta est./mes</th><th>Prefactibilidad</th><th>Próxima acción</th><th>Última gestión</th></tr></thead>
+      <div class="tw"><table><thead><tr>${TH('emp', 'Empresa')}<th>Ciudad</th><th>Asesor</th>${TH('dias', 'Etapa')}${TH('av', 'Avance')}<th>Máquinas</th>${TH('venta', 'Venta est./mes', 'num')}<th>Prefactibilidad</th>${TH('prox', 'Próxima acción')}${TH('ult', 'Última gestión')}</tr></thead>
       <tbody>${F.length ? F.map(l => { const n = nextState(l); return `<tr data-l="${esc(l.id)}" style="cursor:pointer"><td class="wrap"><b>${esc(l.empresa)}</b><div class="mut" style="font-size:12px">${esc(l.contacto || '')}</div></td><td>${esc(l.ciudad ? leadCity(l) : '—')}</td><td>${esc(l.owner || '—')}</td><td>${etPill(l.etapa)}${!CLOSED(l.etapa) && daysIn(l) != null ? `<div class="mut" style="font-size:11px">${daysIn(l)} días en la etapa</div>` : ''}</td><td>${avBar(l)}</td><td>${esc(maqTxt(l))}</td><td class="num">${cop(l.consumoEst)}</td><td>${pfPill(l.prefact)}</td><td style="color:${n.cls};font-weight:600">${esc(n.txt)}<div class="mut" style="font-size:12px;font-weight:400">${esc(CLOSED(l.etapa) ? '' : l.proxAccion || '')}</div></td><td>${dayOf(l.updatedMs || l.createdMs)}</td></tr>`; }).join('') : `<tr><td colspan="10" class="empty">${C.leads.length ? 'No hay leads con estos filtros.' : 'Aún no hay leads. Crea el primero con “Nuevo lead”.'}</td></tr>`}</tbody></table></div></div>`;
   $('crmBody').innerHTML = mode === 'leads' ? LEADS : DASH;
   if (mode === 'crm') {
@@ -1316,6 +1319,7 @@ function renderCrm(fromData) {
   }
   $('crmBody').querySelectorAll('[data-city]').forEach(x => x.onclick = () => { C.f = Object.assign(C.f, { ciudad: x.dataset.city, open: '1', etapa: '', flag: '' }); goLeads(); });
   $('crmBody').querySelectorAll('[data-clr]').forEach(x => x.onclick = () => { C.f[x.dataset.clr] = ''; renderCrm(true); });
+  $('crmBody').querySelectorAll('th[data-sort]').forEach(x => x.onclick = () => { const k = x.dataset.sort; C.sort = C.sort.k === k ? { k, d: -C.sort.d } : { k, d: (k === 'av' || k === 'venta' || k === 'ult' || k === 'dias') ? -1 : 1 }; renderCrm(true); });
   $('crmBody').querySelectorAll('[data-l]').forEach(x => x.onclick = e => { e.preventDefault(); openLead(x.dataset.l); });
   $('crmBody').querySelectorAll('[data-cgo]').forEach(x => x.onclick = () => {
     const g = x.dataset.cgo;
@@ -1801,12 +1805,12 @@ function renderColMaq() {
   K$.cmOpen = K$.cmOpen || {};
   const dis = gg ? '' : 'disabled';
   const row = m => `<tr data-a="${esc(m.asset || '')}">
-    <td><b>${esc(m.asset)}</b></td><td><input name="nombre" value="${esc(m.nombre || '')}" style="min-width:220px" ${dis}></td>
+    <td><b>${esc(m.asset)}</b></td><td>${esc(m.nombre || '')}<input name="nombre" type="hidden" value="${esc(m.nombre || '')}"></td>
     <td style="text-align:center"><input type="checkbox" name="tarjeta" ${yesV(m.tarjeta) ? 'checked' : ''} ${dis}></td><td style="text-align:center"><input type="checkbox" name="restaTarjeta" ${yesV(m.restaTarjeta) ? 'checked' : ''} ${dis}></td>
     <td style="text-align:center"><input type="checkbox" name="activo" ${yesV(m.activo) ? 'checked' : ''} ${dis}></td><td><input name="orden" type="number" value="${esc(m.orden || '')}" style="width:56px" ${dis}></td>
     ${gg ? `<td><input name="baseEf" type="number" value="${esc(m.baseEf ?? '')}" style="width:120px"></td><td><input name="baseTj" type="number" value="${esc(m.baseTj ?? '')}" style="width:110px"></td><td class="mut" style="font-size:12px">${m.baseMs ? fmtD(+m.baseMs) : '—'}</td><td><button class="pri" data-sv>Guardar</button></td>` : ''}</tr>`;
   $('colBody').innerHTML = `<div class="card wide"><h2 style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">Máquinas de colecta ${gg ? `<button id="cmImp">${ico('dl', 16)} Traer máquinas del módulo técnico</button>` : ''}</h2>
-    ${gg ? `<p class="note" style="margin:-4px 0 10px">La ruta y la ciudad se toman del módulo técnico. <b>Resta tarjeta:</b> venta efectivo = (diferencia de efectivo) − (diferencia de tarjeta). <b>Histórico base:</b> último histórico auditado; la app lo actualiza sola con cada auditoría. Una máquina sin histórico base no se puede programar.</p>`
+    ${gg ? `<p class="note" style="margin:-4px 0 10px">El nombre, la ruta y la ciudad se toman del módulo técnico (Parlevel). <b>Resta tarjeta:</b> venta efectivo = (diferencia de efectivo) − (diferencia de tarjeta). <b>Histórico base:</b> último histórico auditado; la app lo actualiza sola con cada auditoría. Una máquina sin histórico base no se puede programar.</p>`
       : '<div class="banner">Solo Gerencia General puede modificar esta información.</div>'}
     ${Object.keys(R).sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map(r => `<details class="vrow" style="padding:0" data-r="${esc(r)}" ${K$.cmOpen[r] ? 'open' : ''}><summary style="padding:12px 14px;cursor:pointer;display:flex;gap:10px;align-items:center"><b style="flex:1">${esc(r)}</b><span class="mut" style="font-size:13px">${R[r].length} máquinas · ${R[r].filter(m => yesV(m.activo)).length} activas</span></summary>
       <div class="tw" style="margin:0 10px 10px"><table><thead><tr><th>Máq.</th><th>Nombre</th><th>Tarjeta</th><th>Resta tarjeta</th><th>Activa</th><th>Orden</th>${gg ? '<th>Histórico base efectivo</th><th>Histórico base tarjeta</th><th>Fecha base</th><th></th>' : ''}</tr></thead><tbody>${R[r].map(row).join('')}</tbody></table></div></details>`).join('') || '<div class="empty">Sin máquinas.</div>'}</div>`;
@@ -2024,7 +2028,7 @@ function faltReport(x) {
   const fig = (id, cap) => img(id).replace('{c}', esc(cap));
   const v = x.v, c = x.c, cons = 'F-' + String(x.dia) + '-' + String(x.id).replace(/[^A-Z0-9]/gi, '').slice(-8).toUpperCase();
   const rows = x.tipo === 'maq'
-    ? [['Venta en efectivo según históricos (auditada)', money(v.ventaEf)], ['Efectivo recogido reportado por el operador', money(v.recogido)]]
+    ? [['Histórico anterior efectivo', money(v.prevEf)], ['Histórico actual efectivo (auditado)', money(v.histEf)], ...(v.histTj !== '' && v.histTj != null ? [['Histórico anterior tarjeta', money(v.prevTj)], ['Histórico actual tarjeta (auditado)', money(v.histTj)], ['Venta con tarjeta', money(v.ventaTj)]] : []), ['Regla de cálculo', v.resta === 'Sí' ? 'Efectivo = (diferencia de efectivo) − (diferencia de tarjeta)' : 'Efectivo = diferencia del histórico de efectivo'], ['Venta en efectivo según históricos', money(v.ventaEf)], ['Efectivo recogido reportado por el operador', money(v.recogido)]]
     : [['Efectivo recogido en máquinas (reportado)', money(x.st.rec)], ['Venta en efectivo según históricos (auditada)', money(x.st.ef)], ['Tipo de cierre', c.cierreTipo], ...(c.cierreTipo === 'Consignación' ? [['Consignado según el operador', money(c.consigValor)]] : []), ['Valor que ingresó al banco (Auditoría)', money(c.bancoValor)]];
   const desc = x.tipo === 'maq'
     ? `En la auditoría de la colecta del ${diaStr(x.dia)}, ruta ${x.ruta}, máquina ${v.asset} (${v.nombre}), el efectivo recogido reportado por el operador ${x.op} (${money(v.recogido)}) es inferior a la venta en efectivo calculada con los históricos de la máquina (${money(v.ventaEf)}), lo que genera un faltante de ${money(x.falt)}.`
@@ -2044,7 +2048,7 @@ function faltReport(x) {
       ${x.tipo === 'maq' ? `<tr><th>Auditado por</th><td>${esc(v.audBy)} · ${v.audMs ? new Date(+v.audMs).toLocaleString('es-CO') : ''}</td></tr>` : `<tr><th>Confirmado por</th><td>${esc(c.bancoBy)} · ${c.bancoMs ? new Date(+c.bancoMs).toLocaleString('es-CO') : ''}</td></tr>`}</table>
     <h2>Valores</h2><table>${rows.map(r => `<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td></tr>`).join('')}<tr><th>Valor faltante</th><td class="tot">${money(x.falt)}</td></tr></table>
     <h2>Descripción</h2><p>${esc(desc)}</p><p>Se escala la novedad al área de Talento Humano para el proceso correspondiente, de acuerdo con las obligaciones del operador sobre el manejo del dinero de la compañía.</p>
-    ${x.tipo === 'maq' ? '' : `<h2>Evidencias</h2><div class="ev">${fig(c.consigFoto, 'Comprobante del operador') + fig(c.soporteFoto, 'Soporte de consignación')}</div>`}
+    <h2>Evidencias</h2><div class="ev">${x.tipo === 'maq' ? fig(v.fotoEf, 'Histórico de efectivo') + fig(v.fotoTj, 'Histórico de tarjeta') : fig(c.consigFoto, 'Comprobante del operador') + fig(c.soporteFoto, 'Soporte de consignación')}</div>
     <h2>Descargos del operador</h2><div class="lines"><div></div><div></div><div></div><div></div></div>
     <div class="firmas"><div>Operador: ${esc(x.op)}<br>C.C.</div><div>Auditoría de colectas</div><div>Gerencia de Operaciones</div><div>Talento Humano</div></div>
     </body></html>`;
