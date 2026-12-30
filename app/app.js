@@ -436,7 +436,7 @@ function closeCamera(result) {
 }
 $('camX').onclick = () => closeCamera();
 $('camFlip').onclick = () => { if (Cam.rec) return; Cam.facing = Cam.facing === 'environment' ? 'user' : 'environment'; startStream(); };
-$('camShot').onclick = () => Cam.mode === 'photo' ? takePhoto() : toggleRec();
+$('camShot').onclick = () => Cam.mode === 'photo' ? takeNovPhoto() : toggleRec();
 $('camRetry').onclick = () => { if (Cam.result?.url) URL.revokeObjectURL(Cam.result.url); Cam.result = null; $('camPrev').hidden = true; $('camMedia').innerHTML = ''; };
 $('camUse').onclick = () => closeCamera(Cam.result);
 
@@ -458,8 +458,8 @@ function drawToCanvas(src, w, h, mirror) {
   g.fillText(stampText(), pad, ch - fs * .75);
   return cv;
 }
-function takePhoto() {
-  const v = $('camV'); if (!v.videoWidth) return;
+function takeNovPhoto() {
+  const v = $('camV'); if (!v.videoWidth) { toast('La cámara todavía está cargando. Espera un segundo y vuelve a tocar el botón.'); return; }
   const cv = drawToCanvas(v, v.videoWidth, v.videoHeight, Cam.facing === 'user');
   cv.toBlob(b => {
     if (!b) return;
