@@ -1,5 +1,5 @@
 'use strict';
-/* Mundo Vending · Disponibilidad de Máquinas — App (PWA) */
+/* Mundo Vending · Disponibilidad de Máquinas — App (PWA) */ 
 
 const CFG = window.MV_CONFIG || {};
 const CATS = ["Falla técnica", "Medios de pago", "Desabastecimiento", "Sin conexión / telemetría", "Energía", "Vandalismo", "Retiro / traslado", "Mantenimiento preventivo", "Otro"];
