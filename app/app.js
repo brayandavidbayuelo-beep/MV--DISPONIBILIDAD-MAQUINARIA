@@ -1,5 +1,5 @@
 'use strict';
-/* Mundo Vending · Disponibilidad de Máquinas — App (PWA) */ 
+/* Mundo Vending · Disponibilidad de Máquinas — App (PWA) */
 
 const CFG = window.MV_CONFIG || {};
 const CATS = ["Falla técnica", "Medios de pago", "Desabastecimiento", "Sin conexión / telemetría", "Energía", "Vandalismo", "Retiro / traslado", "Mantenimiento preventivo", "Otro"];
@@ -7,6 +7,7 @@ const H = 3600e3;
 const ROLE = { admin: 'Administrador', supervisor: 'Supervisor', tecnico: 'Técnico', operador: 'Operador', comercial: 'Comercial', auditor: 'Auditoría' };
 const MAX_PHOTOS = 3, MAX_VIDEO_S = 20;
 const POLL_MS = 20000;
+const APP_VERSION = '30-dic-2026 · v2';
 
 const S = {
   token: localStorage.getItem('mv_token') || null,
@@ -57,6 +58,7 @@ const IC = {
   bell: '<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   bellOn: '<path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4z" fill="currentColor"/><path d="M10 20a2 2 0 0 0 4 0"/>',
   out: '<path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H3"/>',
+  luz: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
   flip: '<path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
@@ -396,10 +398,10 @@ async function updateQueueInfo() {
 }
 
 /* ===================== Cámara (solo captura en vivo) ===================== */
-const Cam = { stream: null, facing: 'environment', mode: 'photo', rec: null, chunks: [], t0: 0, timer: null, result: null, resolve: null, label: '' };
+const Cam = { stream: null, facing: 'environment', mode: 'photo', rec: null, chunks: [], t0: 0, timer: null, result: null, resolve: null, label: '', turno: 0, luz: false, ocupada: false };
 function openCamera(mode, label) {
   return new Promise(resolve => {
-    Cam.mode = mode; Cam.label = label || ''; Cam.resolve = resolve; Cam.result = null;
+    Cam.mode = mode; Cam.label = label || ''; Cam.resolve = resolve; Cam.result = null; Cam.ocupada = false;
     if (!navigator.mediaDevices?.getUserMedia) return fallbackCapture(mode, resolve);
     $('cam').hidden = false; $('camPrev').hidden = true;
     $('camShot').className = 'shot' + (mode === 'video' ? ' vid' : '');
@@ -412,28 +414,58 @@ function openCamera(mode, label) {
 }
 async function startStream() {
   stopStream();
+  const turno = ++Cam.turno;
   const v = Cam.mode === 'video';
   const video = { facingMode: { ideal: Cam.facing }, width: { ideal: v ? 1280 : 1920 }, height: { ideal: v ? 720 : 1080 } };
   try {
     try { Cam.stream = await navigator.mediaDevices.getUserMedia({ video, audio: v }); }
     catch (e) { if (v && e.name !== 'NotAllowedError') Cam.stream = await navigator.mediaDevices.getUserMedia({ video, audio: false }); else throw e; }
+    // Si cerraron la cámara mientras cargaba, se apaga para que no quede abierta.
+    if (turno !== Cam.turno || !Cam.resolve) { const s = Cam.stream; Cam.stream = null; s && s.getTracks().forEach(t => t.stop()); return; }
     $('camV').srcObject = Cam.stream;
+    setupLuz();
     $('camV').style.transform = Cam.facing === 'user' ? 'scaleX(-1)' : '';
   } catch (e) {
+    if (turno !== Cam.turno || !Cam.resolve) return;
+    const resolver = Cam.resolve, usarRespaldo = !['NotAllowedError', 'NotFoundError', 'OverconstrainedError'].includes(e.name);
+    if (usarRespaldo) Cam.resolve = null;
     closeCamera();
     if (e.name === 'NotAllowedError') toast('Debes permitir el acceso a la cámara para tomar la evidencia. Revisa los permisos del navegador.', { alert: true, ms: 8000 });
     else if (e.name === 'NotFoundError' || e.name === 'OverconstrainedError') toast('No se encontró una cámara en este dispositivo.', { alert: true });
-    else fallbackCapture(Cam.mode, Cam.resolve);
+    else fallbackCapture(Cam.mode, resolver);
   }
 }
 function stopStream() { if (Cam.stream) { Cam.stream.getTracks().forEach(t => t.stop()); Cam.stream = null; } }
 function closeCamera(result) {
+  Cam.turno++; Cam.ocupada = false;
   clearInterval(Cam.timer);
   try { Cam.rec && Cam.rec.state !== 'inactive' && Cam.rec.stop(); } catch (e) { }
   Cam.rec = null;
   stopStream(); $('cam').hidden = true; $('camMedia').innerHTML = '';
   const r = Cam.resolve; Cam.resolve = null; r && r(result || null);
 }
+// Linterna: solo aparece en los celulares y navegadores que la permiten.
+function setupLuz() {
+  let b = $('camLuz');
+  if (!b) {
+    b = document.createElement('button'); b.id = 'camLuz'; b.type = 'button'; b.className = 'side'; b.innerHTML = ico('luz', 22);
+    b.setAttribute('aria-label', 'Linterna'); b.onclick = toggleLuz;
+    document.querySelector('.cambot span').appendChild(b);
+  }
+  Cam.luz = false; b.style.background = ''; b.style.color = '';
+  let ok = false; try { ok = !!Cam.stream.getVideoTracks()[0].getCapabilities().torch; } catch (e) { }
+  b.style.display = ok ? '' : 'none';
+}
+async function toggleLuz() {
+  const t = Cam.stream?.getVideoTracks()[0], b = $('camLuz'); if (!t) return;
+  try { await t.applyConstraints({ advanced: [{ torch: !Cam.luz }] }); Cam.luz = !Cam.luz; b.style.background = Cam.luz ? '#fff' : ''; b.style.color = Cam.luz ? '#000' : ''; }
+  catch (e) { toast('No se pudo usar la linterna en este celular.'); }
+}
+// Si el celular apagó la cámara al cambiar de aplicación, se vuelve a encender al regresar.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || $('cam').hidden || !Cam.resolve || !$('camPrev').hidden || Cam.rec) return;
+  const t = Cam.stream?.getVideoTracks()[0]; if (t && t.readyState === 'ended') startStream();
+});
 $('camX').onclick = () => closeCamera();
 $('camFlip').onclick = () => { if (Cam.rec) return; Cam.facing = Cam.facing === 'environment' ? 'user' : 'environment'; startStream(); };
 $('camShot').onclick = () => Cam.mode === 'photo' ? takeNovPhoto() : toggleRec();
@@ -459,14 +491,21 @@ function drawToCanvas(src, w, h, mirror) {
   return cv;
 }
 function takeNovPhoto() {
+  if (Cam.ocupada || !$('camPrev').hidden) return;
   const v = $('camV'); if (!v.videoWidth) { toast('La cámara todavía está cargando. Espera un segundo y vuelve a tocar el botón.'); return; }
-  const cv = drawToCanvas(v, v.videoWidth, v.videoHeight, Cam.facing === 'user');
-  cv.toBlob(b => {
-    if (!b) return;
-    Cam.result = { kind: 'photo', blob: b, mime: 'image/jpeg', url: URL.createObjectURL(b) };
-    $('camMedia').innerHTML = `<img src="${Cam.result.url}" alt="Foto tomada">`;
-    $('camPrev').hidden = false;
-  }, 'image/jpeg', .82);
+  const turno = Cam.turno, falla = () => { Cam.ocupada = false; toast('No se pudo tomar la foto. Vuelve a tocar el botón.', { alert: true }); };
+  Cam.ocupada = true;
+  try {
+    drawToCanvas(v, v.videoWidth, v.videoHeight, Cam.facing === 'user').toBlob(b => {
+      if (turno !== Cam.turno) return;
+      if (!b) return falla();
+      Cam.ocupada = false;
+      Cam.result = { kind: 'photo', blob: b, mime: 'image/jpeg', url: URL.createObjectURL(b) };
+      $('camMedia').innerHTML = `<img src="${Cam.result.url}" alt="Foto tomada">`;
+      $('camPrev').hidden = false;
+      try { navigator.vibrate && navigator.vibrate(60); } catch (e) { }
+    }, 'image/jpeg', .82);
+  } catch (e) { falla(); }
 }
 function pickVideoMime() {
   const opts = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
@@ -555,6 +594,7 @@ function renderReport() {
       <div class="step" id="st6"><div class="sl"><b>6</b> Describe la falla</div><textarea id="rDesc" maxlength="1000" placeholder="Ej.: no recibe billetes, monedero atascado, pantalla apagada…"></textarea></div>
       <button class="pri send" id="rSend">Enviar reporte</button>
       <p class="err" id="rErr"></p>
+      <p class="note" style="text-align:center">Versión ${APP_VERSION}</p>
     </div>`;
     $('rCats').onclick = e => { const b = e.target.closest('button'); if (b) { R.cat = b.dataset.v; if (R.cat === 'Mantenimiento preventivo') R.impact = 'preventivo'; else if (R.impact === 'preventivo') R.impact = ''; drawReport(); } };
     $('rImp').onclick = e => { const b = e.target.closest('button'); if (b) { R.impact = b.dataset.v; if (R.impact === 'preventivo') R.cat = 'Mantenimiento preventivo'; else if (R.cat === 'Mantenimiento preventivo') R.cat = ''; drawReport(); } };
